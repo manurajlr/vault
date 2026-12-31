@@ -438,7 +438,7 @@ function gateCreate(){
   btn.onclick = go; onEnter(b, go);
   gate(h('h1',null,'Create a master password'),
     S.api ? h('p',{className:'soft'},'There is no vault in this folder yet, so this makes a new one:') : h('p',{className:'soft'},'This starts a new, empty vault. If you already have one in Google Drive, go back and open that instead.'),
-    S.api && h('div',{className:'path'},S.folder),
+    S.api ? h('div',{className:'path'},S.folder) : h('p',{className:'soft'},'Your vault is created on this device first. After that, tap Save to Drive to choose where to keep it.'),
     h('p',{className:'soft'},'This one password opens all the others. It is never stored, so nobody can recover it for you. Write it down and keep it somewhere safe.'),
     h('div',{className:'field'},h('label',{htmlFor:'m1'},'Master password'),a), h('div',{className:'field'},h('label',{htmlFor:'m2'},'Type it again'),b), btn,
     S.api ? h('button',{className:'quiet',onclick:otherFolder(err)},'Choose another folder') : h('button',{className:'quiet',onclick:()=>gateOpen()},'Back'), err);
