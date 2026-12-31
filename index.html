@@ -255,12 +255,12 @@ function makePassword(len, symbols){
 }
 
 /* ============================================================ state */
-const S = { api:null, doc:null, key:null, data:null, hash:null, mainCanon:null, sel:null, edit:false, dirty:false, touched:Date.now(), folder:'', skipped:'', pending:null, web:/^https?:$/.test(location.protocol), kept:false };
+const S = { api:null, doc:null, key:null, data:null, hash:null, mainCanon:null, sel:null, edit:false, dirty:false, touched:Date.now(), folder:'', skipped:'', pending:null, fresh:false, web:/^https?:$/.test(location.protocol), kept:false };
 const LOCK_MS = 5 * 60000;
 /* On its own web address the page keeps the encrypted vault on this device, so
    the file is only chosen again to fetch changes made on the computer.     */
-function keep(){ if (!S.web || S.api || !S.doc) return; try { localStorage.setItem('pwvault', JSON.stringify({doc:S.doc, dirty:S.dirty})); S.kept = true; } catch { S.kept = false; } }
-function recall(){ if (!S.web) return; try { const k = JSON.parse(localStorage.getItem('pwvault')); if (k) { S.doc = parseDoc(JSON.stringify(k.doc)); S.dirty = !!k.dirty; S.kept = true; } } catch {} }
+function keep(){ if (!S.web || S.api || !S.doc) return; try { localStorage.setItem('pwvault', JSON.stringify({doc:S.doc, dirty:S.dirty, fresh:S.fresh})); S.kept = true; } catch { S.kept = false; } }
+function recall(){ if (!S.web) return; try { const k = JSON.parse(localStorage.getItem('pwvault')); if (k) { S.doc = parseDoc(JSON.stringify(k.doc)); S.dirty = !!k.dirty; S.fresh = !!k.fresh; S.kept = true; } } catch {} }
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids){
   const el = document.createElement(tag);
@@ -380,7 +380,15 @@ async function gateWebFolder(){
     known && h('div',{className:'path'},known.name),
     h('button',{className:'primary',onclick:known ? again : pick}, known ? 'Open folder' : 'Choose folder'),
     known && h('button',{className:'quiet',onclick:pick},'Choose another folder'),
+    h('button',{className:'quiet',onclick:gateNewFolder},'Create a new vault'),
     h('button',{className:'quiet',onclick:()=>gateOpen()},'Open a single file instead'), err);
+}
+function gateNewFolder(){
+  const err = h('p',{className:'error',role:'alert'});
+  gate(h('h1',null,'Choose where to keep your new vault'),
+    h('p',{className:'soft'},'In Google Drive on this computer, make a folder called Password Vault and choose it here. Then allow the browser to view and save files in it.'),
+    h('button',{className:'primary',onclick:async()=>{ try { const d = await pickFolder(); if (d) { S.api = webFolder(d); await start(); } } catch (e) { err.textContent = fail(e); } }},'Choose folder'),
+    h('button',{className:'quiet',onclick:gateWebFolder},'Back'), err);
 }
 function gateFolder(suggested){
   const err = h('p',{className:'error',role:'alert'});
@@ -407,8 +415,9 @@ function gateOpen(msg){
       S.doc = d; gateUnlock(); } catch (e) { gateOpen(fail(e)); } };
   // iPhone keeps a Home Screen app's data apart from Safari's, so add it first
   const tip = S.web && navigator.standalone === false && !S.doc;
-  gate(h('h1',null,'Open your vault'), tip && h('p',{className:'path',style:'font-family:inherit'},'First add this page to your Home Screen: tap Share, then Add to Home Screen. Open Vault from there and choose your file in it.'), h('p',{className:'soft'},'Choose passwords.vault from your Password Vault folder in Drive.'),
-    h('button',{className:'primary',onclick:()=>file.click()},'Choose file'), file, S.doc && h('button',{className:'quiet',onclick:()=>gateUnlock()},'Back'), canFolder() && !S.dirty && h('button',{className:'quiet',onclick:gateWebFolder},'Choose the folder instead'), h('p',{className:'error',role:'alert'},msg||''));
+  gate(h('h1',null,'Open your vault'), tip && h('p',{className:'path',style:'font-family:inherit'},'First add this page to your Home Screen: tap Share, then Add to Home Screen. Open Vault from there and carry on in it.'), h('p',{className:'soft'},'Choose passwords.vault from your Password Vault folder in Drive.'),
+    h('button',{className:'primary',onclick:()=>file.click()},'Choose file'), file, S.doc && h('button',{className:'quiet',onclick:()=>gateUnlock()},'Back'), !S.doc && h('button',{className:'quiet',onclick:()=>canFolder() ? gateNewFolder() : gateCreate()},'Create a new vault'),
+    canFolder() && !S.dirty && h('button',{className:'quiet',onclick:gateWebFolder},'Choose the folder instead'), h('p',{className:'error',role:'alert'},msg||''));
 }
 function newPasswordProblem(a, b){
   if (a.length < 12) return 'Use at least 12 characters. Four random words work well.';
@@ -422,15 +431,16 @@ function gateCreate(){
   const go = async () => {
     err.textContent = newPasswordProblem(a.value, b.value); if (err.textContent) return;
     btn.disabled = true;
-    try { S.key = await deriveKey(a.value, b64(rnd(16)), ITER); S.data = {entries:[]}; S.hash = S.mainCanon = null; await sync(); openVault(); }
-    catch (e) { S.key = S.data = null; err.textContent = fail(e); btn.disabled = false; }
+    try { S.key = await deriveKey(a.value, b64(rnd(16)), ITER); S.data = {entries:[]}; S.hash = S.mainCanon = null; S.fresh = !S.api; await sync(); openVault(); }
+    catch (e) { S.key = S.data = null; S.fresh = false; err.textContent = fail(e); btn.disabled = false; }
   };
   btn.onclick = go; onEnter(b, go);
   gate(h('h1',null,'Create a master password'),
-    h('p',{className:'soft'},'There is no vault in this folder yet, so this makes a new one:'), h('div',{className:'path'},S.folder),
+    S.api ? h('p',{className:'soft'},'There is no vault in this folder yet, so this makes a new one:') : h('p',{className:'soft'},'This starts a new, empty vault. If you already have one in Google Drive, go back and open that instead.'),
+    S.api && h('div',{className:'path'},S.folder),
     h('p',{className:'soft'},'This one password opens all the others. It is never stored, so nobody can recover it for you. Write it down and keep it somewhere safe.'),
     h('div',{className:'field'},h('label',{htmlFor:'m1'},'Master password'),a), h('div',{className:'field'},h('label',{htmlFor:'m2'},'Type it again'),b), btn,
-    h('button',{className:'quiet',onclick:otherFolder(err)},'Choose another folder'), err);
+    S.api ? h('button',{className:'quiet',onclick:otherFolder(err)},'Choose another folder') : h('button',{className:'quiet',onclick:()=>gateOpen()},'Back'), err);
 }
 function gateUnlock(note){
   const a = pwInput('m1','current-password'), err = h('p',{className:'error',role:'alert'}), btn = h('button',{className:'primary'},'Unlock');
@@ -465,7 +475,7 @@ function openVault(){ $('gate').hidden = true; $('gate').replaceChildren(); $('v
 function render(){ renderList(); renderDetail(); renderBanner(); }
 function renderBanner(){
   const show = !S.api && S.dirty; $('banner').hidden = !show; if (!show) return;
-  $('banner').firstElementChild.textContent = 'Changes are only on this device until you save them to Drive.';
+  $('banner').firstElementChild.textContent = S.fresh ? 'This new vault is only on this device until you save it to Drive.' : 'Changes are only on this device until you save them to Drive.';
   const b = $('banner').lastElementChild; b.textContent = 'Save to Drive'; b.onclick = saveFile;
 }
 function renderList(){
@@ -549,8 +559,8 @@ async function copy(text, label, secret){
 }
 async function saveFile(){
   const d = new Date(), p = n => String(n).padStart(2,'0');
-  const name = `vault-changes-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.vault.txt`;
-  const file = new File([JSON.stringify(S.pending || S.doc)], name, {type:'text/plain'});
+  const first = S.fresh, name = first ? 'passwords.vault' : `vault-changes-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.vault.txt`;
+  const file = new File([JSON.stringify(S.pending || S.doc)], name, {type: first ? 'application/octet-stream' : 'text/plain'});
   let how = 'shared';
   try {
     if (navigator.canShare && navigator.canShare({files:[file]}) && matchMedia('(pointer:coarse)').matches) await navigator.share({files:[file]});
@@ -561,9 +571,9 @@ async function saveFile(){
   }
   const dl = $('dlg');
   dl.replaceChildren(h('h2',null,'Is the file in your Drive vault folder?'),
-    h('p',{className:'soft'}, how === 'shared' ? `${name} belongs in the Drive folder that holds passwords.vault.` : `${name} was downloaded. Move it to the Drive folder that holds passwords.vault.`),
-    h('p',{className:'soft'},'They are added the next time the vault is opened on a computer.'),
-    h('div',{className:'row'}, h('button',{onclick:()=>dl.close()},'Not yet'), h('button',{className:'primary',onclick:()=>{ S.dirty = false; if (S.pending) S.pending = null; else keep(); dl.close(); S.key ? renderBanner() : gateUnlock(); }},'Yes, it is there')));
+    h('p',{className:'soft'}, first ? `Keep ${name} in a Google Drive folder called Password Vault.${how === 'shared' ? '' : ' It is in your downloads now.'} Your other devices open it from there.` : how === 'shared' ? `${name} belongs in the Drive folder that holds passwords.vault.` : `${name} was downloaded. Move it to the Drive folder that holds passwords.vault.`),
+    !first && h('p',{className:'soft'},'They are added the next time the vault is opened on a computer.'),
+    h('div',{className:'row'}, h('button',{onclick:()=>dl.close()},'Not yet'), h('button',{className:'primary',onclick:()=>{ S.dirty = S.fresh = false; if (S.pending) S.pending = null; else keep(); dl.close(); S.key ? renderBanner() : gateUnlock(); }},'Yes, it is there')));
   dl.showModal();
 }
 function settings(){
