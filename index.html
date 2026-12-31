@@ -309,7 +309,7 @@ const folderMemory = (() => { // remembers which folder, never what is in it
 function webFolder(dir){
   const MAIN = 'passwords.vault', PAGE = 'Open in browser.html', KEEP = 20, MAX = 20 * 1024 * 1024;
   const why = e => e.name === 'NotAllowedError' ? 'The browser needs your permission for the vault folder again. Reload this page.'
-    : e.name === 'NotFoundError' ? 'The vault folder could not be found. Check that Google Drive is running, then try again.' : fail(e);
+    : e.name === 'NotFoundError' ? 'The vault folder could not be found. If it is in Google Drive, check that Drive is running, then try again.' : fail(e);
   const safe = fn => async (...a) => { try { return await fn(...a); } catch (e) { return { error: why(e) }; } };
   const hex = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');
   const list = async d => { const out = []; for await (const f of d.values()) if (f.kind === 'file') out.push(f); return out.sort((a, b) => a.name < b.name ? -1 : 1); };
@@ -376,7 +376,7 @@ async function gateWebFolder(){
   const pick = async () => { try { const d = await pickFolder(); if (d) await use(d); } catch (e) { err.textContent = fail(e); } };
   const again = async () => { try { if (await known.requestPermission({mode:'readwrite'}) === 'granted') await use(known); else err.textContent = 'The browser was not given permission to open the folder.'; } catch (e) { err.textContent = fail(e); } };
   gate(h('h1',null,'Open your vault'),
-    h('p',{className:'soft'}, known ? 'Open the same folder as last time. Your browser asks for permission.' : 'Choose your Password Vault folder in Google Drive, then allow the browser to view and save files in it.'),
+    h('p',{className:'soft'}, known ? 'Open the same folder as last time. Your browser asks for permission.' : 'Choose the folder that holds your vault, then allow the browser to view and save files in it.'),
     known && h('div',{className:'path'},known.name),
     h('button',{className:'primary',onclick:known ? again : pick}, known ? 'Open folder' : 'Choose folder'),
     known && h('button',{className:'quiet',onclick:pick},'Choose another folder'),
@@ -386,7 +386,8 @@ async function gateWebFolder(){
 function gateNewFolder(){
   const err = h('p',{className:'error',role:'alert'});
   gate(h('h1',null,'Choose where to keep your new vault'),
-    h('p',{className:'soft'},'In Google Drive on this computer, make a folder called Password Vault and choose it here. Then allow the browser to view and save files in it.'),
+    h('p',{className:'soft'},'Any folder on this computer works; an empty one is best. A folder in Google Drive is easier if you use more than one device, because you can open the same vault on your phone and other computers.'),
+    h('p',{className:'soft'},'Your browser then asks to view and save files in that folder. Choose Allow.'),
     h('button',{className:'primary',onclick:async()=>{ try { const d = await pickFolder(); if (d) { S.api = webFolder(d); await start(); } } catch (e) { err.textContent = fail(e); } }},'Choose folder'),
     h('button',{className:'quiet',onclick:gateWebFolder},'Back'), err);
 }
@@ -394,7 +395,7 @@ function gateFolder(suggested){
   const err = h('p',{className:'error',role:'alert'});
   const pick = async p => { const r = await S.api.set_folder(p); if (r.error) err.textContent = r.error; else if (r.ok) start(); };
   gate(h('h1',null,'Choose where to keep your vault'),
-    h('p',{className:'soft'},'Pick a folder in Google Drive so your phone and other computers can reach it.'),
+    h('p',{className:'soft'},'Any folder works. A folder in Google Drive is easier if you use more than one device, because you can open the same vault on your phone and other computers.'),
     suggested && h('div',{className:'path'},suggested),
     suggested && h('button',{className:'primary',onclick:()=>pick(suggested)},'Use this folder'),
     h('div',{style:'height:10px'}),
@@ -475,7 +476,7 @@ function askForget(){
   ask(risk ? 'Forget this device and lose unsaved changes?' : 'Forget this device?',
     risk ? (S.fresh ? 'This vault has never been saved to Drive, so it will be gone for good. To keep it, choose Cancel, then Save to Drive.'
                     : 'Changes made on this device are not in Drive yet and will be lost. To keep them, choose Cancel, then save them to Drive.')
-         : 'This browser will no longer remember your vault. Your vault in Drive is not deleted, and you can open it here again.',
+         : `This browser will no longer remember your vault. ${S.api ? 'The vault in your folder' : 'Your vault in Drive'} is not deleted, and you can open it here again.`,
     risk ? 'Forget and lose changes' : 'Forget', forget);
 }
 async function forget(){
