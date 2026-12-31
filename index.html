@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The page may never talk to the network: everything it needs is in this file. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vault">
+<link rel="apple-touch-icon" href="data:image/png;base64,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">
+<title>Password Vault</title>
+<style>
+:root{
+  --bg:#eef1ef; --panel:#fff; --ink:#17211d; --soft:#5a6862; --line:#d5dcd8;
+  --accent:#0f5f4a; --on-accent:#fff; --tint:#e0ece7; --danger:#a5291b; --warn:#fbeecb; --warn-ink:#5c4300;
+  --digit:#1d56b0; --symbol:#b0431d;
+  --mono:"Cascadia Mono",Consolas,ui-monospace,"Roboto Mono",monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#111714; --panel:#1a221e; --ink:#e6ece9; --soft:#9baaa3; --line:#303b36;
+  --accent:#6cc7a9; --on-accent:#0b1f18; --tint:#22332c; --danger:#f08b7e; --warn:#3d3214; --warn-ink:#f3dc9d;
+  --digit:#8db8ff; --symbol:#ffab85; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,Roboto,sans-serif;-webkit-text-size-adjust:100%}
+h1,h2,p{margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:9px 14px;min-height:42px}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.55;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button.quiet{border-color:transparent;background:transparent;color:var(--accent);font-weight:600;padding:9px 10px}
+button.danger{color:var(--danger)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{display:block;font-size:14px;color:var(--soft);margin-bottom:5px}
+input[type=text],input[type=password],input[type=search],textarea{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:10px 12px;min-height:44px}
+textarea{min-height:92px;resize:vertical}
+.error{color:var(--danger);min-height:1.45em;overflow-wrap:anywhere}
+.soft{color:var(--soft)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.field{margin-bottom:16px}
+
+/* gate: set up, create and unlock */
+#gate{min-height:100%;display:grid;place-items:center;padding:24px 18px}
+#gate .card{width:100%;max-width:400px}
+#gate svg{display:block;width:52px;height:52px;margin-bottom:18px}
+#gate h1{font-size:26px;line-height:1.2;margin-bottom:8px}
+#gate p{margin-bottom:18px}
+#gate .primary{width:100%}
+.path{font:14px/1.5 var(--mono);background:var(--tint);border-radius:8px;padding:10px 12px;overflow-wrap:anywhere;margin-bottom:14px}
+
+/* vault */
+#vault{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:6px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;flex:1;min-width:0}
+#banner{background:var(--warn);color:var(--warn-ink);padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
+#banner button{flex:none}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(260px,340px) 1fr}
+#side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+#side .tools{display:flex;gap:8px;padding:12px}
+#side .tools input{flex:1;min-width:0}
+#list{list-style:none;margin:0;padding:0 8px 16px;overflow:auto;flex:1}
+#list button{width:100%;text-align:left;border-color:transparent;background:transparent;padding:9px 10px;display:block}
+#list button:hover{background:var(--tint)}
+#list button[aria-current=true]{background:var(--tint);border-color:var(--accent)}
+#list b,#list span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#list b{font-weight:600}
+#list span{color:var(--soft);font-size:14px}
+#list .none{padding:16px 10px;color:var(--soft)}
+#detail{overflow:auto;padding:24px clamp(16px,4vw,44px) 40px;min-width:0}
+#detail .inner{max-width:560px}
+#detail h2{font-size:24px;line-height:1.25;overflow-wrap:anywhere;margin-bottom:20px}
+#back{display:none}
+.value{display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 6px 5px 12px;min-height:52px}
+.value>div{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.secret{font-family:var(--mono)}
+.masked{-webkit-text-security:disc}
+.d{color:var(--digit)}.s{color:var(--symbol)}
+.gen{background:var(--tint);border-radius:8px;padding:10px 12px;margin-top:8px}
+.gen input[type=range]{flex:1;min-width:120px;accent-color:var(--accent)}
+.gen label{margin:0;color:var(--ink)}
+.check{display:flex;align-items:center;gap:7px}
+.check input{width:18px;height:18px;accent-color:var(--accent)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:22px;width:min(420px,calc(100vw - 32px))}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+dialog h2{font-size:19px;margin-bottom:8px}
+dialog p{margin-bottom:16px}
+dialog .row{justify-content:flex-end}
+#toast{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .15s}
+#toast.on{opacity:1}
+@media (max-width:720px){
+  main{display:block;overflow:hidden}
+  #side,#detail{height:100%}
+  #side{border-right:0}
+  #vault:not(.open) #detail,#vault.open #side{display:none}
+  #vault.open #back{display:inline-block}
+}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<div id="gate"><div class="card"><h1>Password Vault</h1><p>If this message stays, this preview cannot run the app. On an iPhone, open the app from its web address in Safari and choose passwords.vault there.</p></div></div>
+
+<div id="vault" hidden>
+  <header>
+    <button class="quiet" id="back">Back</button>
+    <h1>Password Vault</h1>
+    <button class="quiet" id="settings">Settings</button>
+    <button class="quiet" id="lock">Lock</button>
+  </header>
+  <div id="banner" hidden><span></span><button></button></div>
+  <main>
+    <section id="side" aria-label="Saved logins">
+      <div class="tools">
+        <input type="search" id="search" placeholder="Search" aria-label="Search logins" autocomplete="off">
+        <button class="primary" id="add">Add</button>
+      </div>
+      <ul id="list"></ul>
+    </section>
+    <section id="detail" aria-label="Login details"></section>
+  </main>
+</div>
+
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+
+<script type="application/json" id="embedded">null</script>
+
+<script>
+'use strict';
+/* ============================================================ crypto
+   AES-256-GCM, key from the master password by PBKDF2-SHA256.
+   The browser's own WebCrypto is used when it exists. Some phones open a
+   file from Drive in a page where WebCrypto is switched off, so Soft below
+   is the same two algorithms in plain JS. Both give identical results.   */
+const ITER = 600000;
+const te = new TextEncoder(), td = new TextDecoder();
+const b64 = u => { let s=''; for (let i=0;i<u.length;i+=8192) s+=String.fromCharCode.apply(null,u.subarray(i,i+8192)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+
+const Soft = (() => {
+  // SHA-256 constants, computed from the first 64 primes
+  const K = new Int32Array(64), H0 = new Int32Array(8);
+  (() => { let n=0; for (let p=2;n<64;p++){ let ok=true; for (let q=2;q*q<=p;q++) if(p%q===0){ok=false;break;}
+    if(!ok) continue; const f=x=>((x-Math.floor(x))*4294967296)|0; if(n<8)H0[n]=f(Math.sqrt(p)); K[n++]=f(Math.cbrt(p)); } })();
+  const W = new Int32Array(64);
+  function block(st){
+    for (let i=16;i<64;i++){ const x=W[i-15],y=W[i-2];
+      W[i]=(W[i-16]+((x>>>7|x<<25)^(x>>>18|x<<14)^(x>>>3))+W[i-7]+((y>>>17|y<<15)^(y>>>19|y<<13)^(y>>>10)))|0; }
+    let a=st[0],b=st[1],c=st[2],d=st[3],e=st[4],f=st[5],g=st[6],h=st[7];
+    for (let i=0;i<64;i++){
+      const t1=(h+((e>>>6|e<<26)^(e>>>11|e<<21)^(e>>>25|e<<7))+((e&f)^(~e&g))+K[i]+W[i])|0;
+      const t2=(((a>>>2|a<<30)^(a>>>13|a<<19)^(a>>>22|a<<10))+((a&b)^(a&c)^(b&c)))|0;
+      h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;
+    }
+    st[0]=st[0]+a|0;st[1]=st[1]+b|0;st[2]=st[2]+c|0;st[3]=st[3]+d|0;st[4]=st[4]+e|0;st[5]=st[5]+f|0;st[6]=st[6]+g|0;st[7]=st[7]+h|0;
+  }
+  function absorb(st, msg, before){ // finish a hash that has already taken `before` bytes
+    const len=msg.length, buf=new Uint8Array((((len+8)>>6)+1)<<6); buf.set(msg); buf[len]=128;
+    const dv=new DataView(buf.buffer); dv.setUint32(buf.length-4,(before+len)*8);
+    for (let o=0;o<buf.length;o+=64){ for(let i=0;i<16;i++) W[i]=dv.getInt32(o+i*4); block(st); }
+    return st;
+  }
+  const bytes = st => { const o=new Uint8Array(32),v=new DataView(o.buffer); for(let i=0;i<8;i++)v.setInt32(i*4,st[i]); return o; };
+  async function pbkdf2(pw, salt, iter, progress){
+    if (pw.length>64) pw=bytes(absorb(H0.slice(),pw,0));
+    const pad=x=>{ const k=new Uint8Array(64).fill(x); pw.forEach((b,i)=>k[i]^=b); const v=new DataView(k.buffer); for(let i=0;i<16;i++)W[i]=v.getInt32(i*4); const s=H0.slice(); block(s); return s; };
+    const inner=pad(0x36), outer=pad(0x5c), first=new Uint8Array(salt.length+4); first.set(salt); first[salt.length+3]=1;
+    let u=absorb(inner.slice(),first,64); u=absorb(outer.slice(),bytes(u),64);
+    const out=u.slice(), st=new Int32Array(8);
+    const step=base=>{ for(let i=0;i<8;i++)W[i]=u[i]; W[8]=0x80000000|0; for(let i=9;i<15;i++)W[i]=0; W[15]=768; st.set(base); block(st); u.set(st); };
+    for (let i=1;i<iter;i++){
+      step(inner); step(outer); for(let j=0;j<8;j++) out[j]^=u[j];
+      if (i%25000===0){ progress&&progress(i/iter); await new Promise(r=>setTimeout(r)); }
+    }
+    return bytes(out);
+  }
+  // AES
+  const S=new Uint8Array(256), x2=b=>((b<<1)^(b&128?27:0))&255;
+  (() => { let p=1,q=1; do{ p=p^x2(p); q^=q<<1;q^=q<<2;q^=q<<4;q&=255; if(q&128)q^=9; S[p]=(q^(q<<1|q>>7)^(q<<2|q>>6)^(q<<3|q>>5)^(q<<4|q>>4)^99)&255; }while(p!==1); S[0]=99; })();
+  function expand(key){ const w=new Uint8Array(240); w.set(key); let rc=1;
+    for(let i=32;i<240;i+=4){ let t=[w[i-4],w[i-3],w[i-2],w[i-1]];
+      if(i%32===0){ t=[S[t[1]]^rc,S[t[2]],S[t[3]],S[t[0]]]; rc=x2(rc);} else if(i%32===16) t=t.map(b=>S[b]);
+      for(let j=0;j<4;j++) w[i+j]=w[i-32+j]^t[j]; } return w; }
+  function aes(w, input){ let s=new Uint8Array(16),t=new Uint8Array(16); for(let i=0;i<16;i++)s[i]=input[i]^w[i];
+    for(let r=1;r<=14;r++){ for(let i=0;i<16;i++)t[i]=S[s[(i+4*(i&3))&15]];
+      if(r<14) for(let c=0;c<16;c+=4){ const a=t[c],b=t[c+1],d=t[c+2],e=t[c+3],x=a^b^d^e; t[c]=a^x^x2(a^b);t[c+1]=b^x^x2(b^d);t[c+2]=d^x^x2(d^e);t[c+3]=e^x^x2(e^a); }
+      for(let i=0;i<16;i++)s[i]=t[i]^w[r*16+i]; } return s; }
+  function ghash(h, parts){ const hv=new DataView(h.buffer), H=[0,4,8,12].map(o=>hv.getUint32(o)); let y=[0,0,0,0];
+    const feed=b=>{ const v=new DataView(b.buffer,b.byteOffset); for(let i=0;i<4;i++)y[i]=(y[i]^v.getUint32(i*4))>>>0;
+      let z0=0,z1=0,z2=0,z3=0,[v0,v1,v2,v3]=H;
+      for(let i=0;i<128;i++){ if(y[i>>5]>>>(31-(i&31))&1){z0^=v0;z1^=v1;z2^=v2;z3^=v3;}
+        const c=v3&1; v3=v3>>>1|v2<<31; v2=v2>>>1|v1<<31; v1=v1>>>1|v0<<31; v0=v0>>>1; if(c)v0^=0xe1000000; }
+      y=[z0>>>0,z1>>>0,z2>>>0,z3>>>0]; };
+    for(const p of parts) for(let o=0;o<p.length;o+=16){ const b=new Uint8Array(16); b.set(p.subarray(o,o+16)); feed(b); }
+    const l=new Uint8Array(16),lv=new DataView(l.buffer); lv.setUint32(4,parts[0].length*8); lv.setUint32(12,parts[1].length*8); feed(l);
+    const o=new Uint8Array(16),ov=new DataView(o.buffer); y.forEach((v,i)=>ov.setUint32(i*4,v)); return o; }
+  function ctr(w, iv, data){ const c=new Uint8Array(16),v=new DataView(c.buffer),out=new Uint8Array(data.length); c.set(iv);
+    for(let o=0,n=2;o<data.length;o+=16,n++){ v.setUint32(12,n); const k=aes(w,c); for(let i=0;i<16&&o+i<data.length;i++)out[o+i]=data[o+i]^k[i]; } return out; }
+  function tag(w, iv, aad, ct){ const j=new Uint8Array(16); j.set(iv); j[15]=1; const g=ghash(aes(w,new Uint8Array(16)),[aad,ct]),k=aes(w,j); return g.map((b,i)=>b^k[i]); }
+  return { pbkdf2,
+    encrypt(key,iv,aad,pt){ const w=expand(key),ct=ctr(w,iv,pt),o=new Uint8Array(ct.length+16); o.set(ct); o.set(tag(w,iv,aad,ct),ct.length); return o; },
+    decrypt(key,iv,aad,all){ if(all.length<16)throw Error('bad'); const w=expand(key),ct=all.subarray(0,-16),t=tag(w,iv,aad,ct); let d=0; for(let i=0;i<16;i++)d|=t[i]^all[ct.length+i]; if(d)throw Error('bad'); return ctr(w,iv,ct); } };
+})();
+
+const native = () => !!(window.crypto && crypto.subtle);
+async function deriveKey(password, salt, iter, progress){
+  const pw = te.encode(password.normalize('NFKC')), sb = unb64(salt);
+  if (!native()) return { salt, iter, raw: await Soft.pbkdf2(pw, sb, iter, progress) };
+  const base = await crypto.subtle.importKey('raw', pw, 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:sb,iterations:iter}, base, {name:'AES-GCM',length:256}, false, ['encrypt','decrypt']);
+  return { salt, iter, key };
+}
+const aadOf = k => te.encode(JSON.stringify(['pwvault', 1, 'PBKDF2-SHA256', k.iter, k.salt]));
+async function seal(k, data){
+  const iv = rnd(12), pt = te.encode(JSON.stringify(data)), aad = aadOf(k);
+  const ct = k.raw ? Soft.encrypt(k.raw, iv, aad, pt) : new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad}, k.key, pt));
+  return JSON.stringify({ format:'pwvault', version:1, kdf:'PBKDF2-SHA256', iterations:k.iter, salt:k.salt, iv:b64(iv), data:b64(ct), saved:new Date().toISOString() });
+}
+async function unseal(k, doc){
+  if (doc.salt !== k.salt || doc.iterations !== k.iter) throw Error('different key');
+  const iv = unb64(doc.iv), ct = unb64(doc.data), aad = aadOf(k);
+  const pt = k.raw ? Soft.decrypt(k.raw, iv, aad, ct) : new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad}, k.key, ct));
+  return JSON.parse(td.decode(pt));
+}
+function parseDoc(text){
+  let d; try { d = JSON.parse(text); } catch { throw Error('This is not a vault file.'); }
+  if (!d || d.format !== 'pwvault') throw Error('This is not a vault file.');
+  if (d.version !== 1) throw Error('This vault was made by a newer version of the app.');
+  if (!(d.iterations >= 100000 && d.iterations <= 10000000)) throw Error('This vault file is damaged.');
+  return d;
+}
+
+/* ============================================================ data
+   { entries: [ {id,title,username,password,url,notes,created,updated} or
+                {id,deleted:true,updated} ] }
+   Two copies are joined entry by entry; the later edit wins.            */
+const canon = d => JSON.stringify([...d.entries].sort((a,b)=>a.id<b.id?-1:1).map(e=>Object.keys(e).sort().map(k=>[k,e[k]])));
+function merge(a, b){
+  const m = new Map(a.entries.map(e => [e.id, e]));
+  for (const e of b.entries){ const o = m.get(e.id);
+    if (!o || e.updated > o.updated || (e.updated === o.updated && JSON.stringify(e) > JSON.stringify(o))) m.set(e.id, e); }
+  return { entries: [...m.values()] };
+}
+function makePassword(len, symbols){
+  const sets = ['abcdefghijkmnpqrstuvwxyz','ABCDEFGHJKLMNPQRSTUVWXYZ','23456789']; if (symbols) sets.push('!@#$%^&*-_=+?');
+  const all = sets.join(''), lim = 256 - 256 % all.length;
+  for (;;){ let s = ''; while (s.length < len) for (const b of rnd(64)) if (b < lim && s.length < len) s += all[b % all.length];
+    if (sets.every(set => [...s].some(c => set.includes(c)))) return s; }
+}
+
+/* ============================================================ state */
+const S = { api:null, doc:null, key:null, data:null, hash:null, mainCanon:null, sel:null, edit:false, dirty:false, touched:Date.now(), folder:'', skipped:'', pending:null, web:/^https?:$/.test(location.protocol), kept:false };
+const LOCK_MS = 5 * 60000;
+/* On its own web address the page keeps the encrypted vault on this device, so
+   the file is only chosen again to fetch changes made on the computer.     */
+function keep(){ if (!S.web || S.api || !S.doc) return; try { localStorage.setItem('pwvault', JSON.stringify({doc:S.doc, dirty:S.dirty})); S.kept = true; } catch { S.kept = false; } }
+function recall(){ if (!S.web) return; try { const k = JSON.parse(localStorage.getItem('pwvault')); if (k) { S.doc = parseDoc(JSON.stringify(k.doc)); S.dirty = !!k.dirty; S.kept = true; } } catch {} }
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids){
+  const el = document.createElement(tag);
+  for (const [k,v] of Object.entries(props||{})) k in el && k !== 'list' ? el[k] = v : el.setAttribute(k, v);
+  el.append(...kids.flat().filter(x => x != null && x !== false)); return el;
+}
+let toastT; function toast(t){ $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(()=>$('toast').classList.remove('on'), 3200); }
+
+/* One route for every save on the PC: read what is in the folder now, join it
+   with what we hold, write only if something is new. Runs one at a time.  */
+let chain = Promise.resolve();
+const sync = () => { const p = chain.then(syncOnce); chain = p.catch(()=>{}); return p; };
+async function syncOnce(){
+  if (!S.key) return;
+  if (!S.api){ S.doc = parseDoc(await seal(S.key, S.data)); S.dirty = true; keep(); return; }
+  for (let i=0;i<6;i++){
+    const disk = await S.api.load(), key = S.key; if (disk.error) throw Error(disk.error);
+    if (!key) return;
+    if (disk.main && disk.main.hash !== S.hash){
+      let theirs; try { theirs = await unseal(key, parseDoc(disk.main.text)); }
+      catch { throw Error('The vault in Drive changed and this password no longer opens it. Lock the app and unlock it again.'); }
+      S.data = merge(S.data, theirs); S.mainCanon = canon(theirs); S.hash = disk.main.hash;
+    }
+    const used = [], bad = [];
+    for (const x of disk.extras){ try { S.data = merge(S.data, await unseal(key, parseDoc(x.text))); used.push(x.name); } catch { bad.push(x.name); } }
+    S.skipped = bad.join(', ');
+    if (disk.main && !used.length && canon(S.data) === S.mainCanon) return;
+    const text = await seal(key, S.data), c = canon(S.data);
+    const r = await S.api.save(text, disk.main ? disk.main.hash : null, used);
+    if (r.error) throw Error(r.error);
+    if (r.ok){ S.hash = r.hash; S.mainCanon = c; S.doc = parseDoc(text); if (used.length) toast('Added the changes from your phone'); return; }
+  }
+  throw Error('The vault file keeps changing. Wait a moment and try again.');
+}
+async function change(next){ const before = S.data; S.data = next; try { await sync(); } catch (e) { S.data = before; throw e; } }
+
+/* ============================================================ gate screens */
+const mark = () => { const t = document.createElement('template');
+  t.innerHTML = '<svg viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="12" fill="#0f5f4a"/><circle cx="26" cy="21" r="7" fill="#fff"/><path d="M23 24h6l3 15H20z" fill="#fff"/></svg>'; return t.content.firstChild; };
+function gate(...kids){ $('vault').hidden = true; $('gate').hidden = false; $('gate').replaceChildren(h('div',{className:'card'}, mark(), ...kids)); const f = $('gate').querySelector('input'); if (f) f.focus(); }
+const pwInput = (id, ac='off') => h('input',{type:'password',id,autocomplete:ac,autocapitalize:'none',spellcheck:false});
+const onEnter = (el, fn) => el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fn(); } });
+const fail = e => String(e && e.message || e);
+
+async function start(){
+  if (S.api){
+    const st = await S.api.status(); S.folder = st.folder || '';
+    if (st.missing) return gateMissing(st.missing);
+    if (!st.folder) return gateFolder(st.suggested);
+    const disk = await S.api.load(); if (disk.error) return gateMissing(st.folder, disk.error);
+    const src = disk.main || disk.extras[0];
+    if (!src) return gateCreate();
+    try { S.doc = parseDoc(src.text); } catch (e) { return gateMissing(st.folder, fail(e)); }
+    return gateUnlock();
+  }
+  S.doc ? gateUnlock() : gateOpen();
+}
+function gateFolder(suggested){
+  const err = h('p',{className:'error',role:'alert'});
+  const pick = async p => { const r = await S.api.set_folder(p); if (r.error) err.textContent = r.error; else if (r.ok) start(); };
+  gate(h('h1',null,'Choose where to keep your vault'),
+    h('p',{className:'soft'},'Pick a folder in Google Drive so your phone and other computers can reach it.'),
+    suggested && h('div',{className:'path'},suggested),
+    suggested && h('button',{className:'primary',onclick:()=>pick(suggested)},'Use this folder'),
+    h('div',{style:'height:10px'}),
+    h('button',{className:suggested?'quiet':'primary',onclick:()=>pick(null)},'Choose another folder'), err);
+}
+function gateMissing(folder, why){
+  gate(h('h1',null,'Your vault folder could not be opened'),
+    h('p',{className:'soft'}, why || 'Google Drive may not be running yet. Start it, then try again.'),
+    h('div',{className:'path'},folder),
+    h('button',{className:'primary',onclick:start},'Try again'),
+    h('button',{className:'quiet',onclick:async()=>{ const r = await S.api.set_folder(null); if (r.ok) start(); }},'Choose another folder'));
+}
+function gateOpen(msg){
+  const file = h('input',{type:'file',hidden:true});
+  file.onchange = async () => { if (!file.files[0]) return; try {
+      const d = parseDoc(await file.files[0].text());
+      if (S.dirty) { const mine = S.pending || S.doc; if (d.salt !== mine.salt) throw Error('This phone has changes made with a different master password. Go back and save them to Drive first.'); S.pending = mine; }
+      S.doc = d; gateUnlock(); } catch (e) { gateOpen(fail(e)); } };
+  // iPhone keeps a Home Screen app's data apart from Safari's, so add it first
+  const tip = S.web && navigator.standalone === false && !S.doc;
+  gate(h('h1',null,'Open your vault'), tip && h('p',{className:'path',style:'font-family:inherit'},'First add this page to your Home Screen: tap Share, then Add to Home Screen. Open Vault from there and choose your file in it.'), h('p',{className:'soft'},'Choose passwords.vault from your Password Vault folder in Drive.'),
+    h('button',{className:'primary',onclick:()=>file.click()},'Choose file'), file, S.doc && h('button',{className:'quiet',onclick:()=>gateUnlock()},'Back'), h('p',{className:'error',role:'alert'},msg||''));
+}
+function newPasswordProblem(a, b){
+  if (a.length < 12) return 'Use at least 12 characters. Four random words work well.';
+  if (new Set(a).size < 6) return 'That is too easy to guess. Use more varied characters.';
+  if (a !== b) return 'The two passwords do not match.';
+  return '';
+}
+function gateCreate(){
+  const a = pwInput('m1','new-password'), b = pwInput('m2','new-password'), err = h('p',{className:'error',role:'alert'}), btn = h('button',{className:'primary'},'Create vault');
+  const go = async () => {
+    err.textContent = newPasswordProblem(a.value, b.value); if (err.textContent) return;
+    btn.disabled = true;
+    try { S.key = await deriveKey(a.value, b64(rnd(16)), ITER); S.data = {entries:[]}; S.hash = S.mainCanon = null; await sync(); openVault(); }
+    catch (e) { S.key = S.data = null; err.textContent = fail(e); btn.disabled = false; }
+  };
+  btn.onclick = go; onEnter(b, go);
+  gate(h('h1',null,'Create a master password'),
+    h('p',{className:'soft'},'This one password opens all the others. It is never stored, so nobody can recover it for you. Write it down and keep it somewhere safe.'),
+    h('div',{className:'field'},h('label',{htmlFor:'m1'},'Master password'),a), h('div',{className:'field'},h('label',{htmlFor:'m2'},'Type it again'),b), btn, err);
+}
+function gateUnlock(note){
+  const a = pwInput('m1','current-password'), err = h('p',{className:'error',role:'alert'}), btn = h('button',{className:'primary'},'Unlock');
+  const go = async () => {
+    if (!a.value || btn.disabled) return; btn.disabled = true; btn.textContent = 'Unlocking'; err.textContent = '';
+    try {
+      const doc = S.doc, key = await deriveKey(a.value, doc.salt, doc.iterations, p => btn.textContent = `Unlocking ${Math.round(p*100)}%`);
+      let data; try { data = await unseal(key, doc); } catch { throw Error('That master password is not right.'); }
+      S.key = key; S.data = data; S.hash = S.mainCanon = null; let warn = '';
+      if (S.api) await sync().catch(e => warn = fail(e));
+      else if (S.pending) { S.data = merge(data, await unseal(key, S.pending)); S.pending = null; await sync(); }
+      else keep();
+      openVault(); if (warn) toast(warn); else if (S.skipped) toast(`Could not read ${S.skipped}. It uses a different master password.`);
+    } catch (e) { err.textContent = fail(e); btn.disabled = false; btn.textContent = 'Unlock'; a.select(); }
+  };
+  btn.onclick = go; onEnter(a, go);
+  const when = S.doc.saved && new Date(S.doc.saved);
+  gate(h('h1',null,'Unlock your vault'), h('p',{className:'soft'}, note || (when && !isNaN(when) ? `Last saved ${when.toLocaleString([], {dateStyle:'medium',timeStyle:'short'})}` : '')),
+    h('div',{className:'field'},h('label',{htmlFor:'m1'},'Master password'),a), btn, err,
+    !S.api && h('button',{className:'quiet',onclick:()=>gateOpen()},'Get the latest vault file'),
+    !S.api && S.dirty && h('button',{className:'quiet',onclick:saveFile},'Save phone changes to Drive'));
+}
+async function lock(note){
+  await chain; S.key = S.data = null; S.sel = null; S.edit = false; $('list').replaceChildren(); $('detail').replaceChildren(); $('search').value = ''; if ($('dlg').open) $('dlg').close(); $('dlg').replaceChildren();
+  if (S.api) await start(); else gateUnlock(note);
+}
+
+/* ============================================================ vault screen */
+const live = () => S.data.entries.filter(e => !e.deleted).sort((a,b) => a.title.localeCompare(b.title, undefined, {sensitivity:'base'}));
+function openVault(){ $('gate').hidden = true; $('gate').replaceChildren(); $('vault').hidden = false; S.touched = Date.now(); S.sel = null; S.edit = false; $('vault').classList.remove('open'); render(); }
+function render(){ renderList(); renderDetail(); renderBanner(); }
+function renderBanner(){
+  const show = !S.api && S.dirty; $('banner').hidden = !show; if (!show) return;
+  $('banner').firstElementChild.textContent = 'Changes are only on this phone until you save them to Drive.';
+  const b = $('banner').lastElementChild; b.textContent = 'Save to Drive'; b.onclick = saveFile;
+}
+function renderList(){
+  const q = $('search').value.trim().toLowerCase(), all = live(), hits = all.filter(e => !q || [e.title,e.username,e.url,e.notes].some(v => v.toLowerCase().includes(q)));
+  $('list').replaceChildren(...(hits.length ? hits.map(e => { const b = h('button',{onclick:()=>select(e.id)}, h('b',null,e.title), h('span',null,e.username || 'No username')); b.setAttribute('aria-current', String(e.id === S.sel)); return h('li',null,b); })
+    : [h('li',{className:'none'}, all.length ? 'Nothing matches your search.' : 'No logins yet. Choose Add to save your first one.')]));
+}
+function push(){ if (!S.api && !(history.state && history.state.open)) try { history.pushState({open:1}, ''); } catch {} }
+function select(id, edit=false){ guard(() => { S.sel = id; S.edit = edit; $('vault').classList.add('open'); push(); render(); $('detail').scrollTop = 0; if (edit) { const t = $('f-title'); if (t) t.focus(); } }); }
+function closeDetail(){ S.sel = null; S.edit = false; $('vault').classList.remove('open'); render(); }
+const formDirty = () => S.edit && !!document.querySelector('#detail [data-changed]');
+function guard(fn){ if (!formDirty()) return fn(); ask('Discard your changes?', 'What you typed has not been saved.', 'Discard', () => { S.edit = false; fn(); }); }
+function ask(title, body, yes, fn){
+  const d = $('dlg');
+  d.replaceChildren(h('h2',null,title), h('p',{className:'soft'},body), h('div',{className:'row'}, h('button',{onclick:()=>d.close()},'Cancel'), h('button',{className:'danger',onclick:()=>{ d.close(); fn(); }},yes)));
+  d.showModal();
+}
+function paintSecret(el, text){ el.replaceChildren(...[...text].map(c => h('span',{className:/[0-9]/.test(c)?'d':/[\p{L}]/u.test(c)?'':'s'},c))); }
+
+function renderDetail(){
+  const box = $('detail');
+  if (S.edit) return renderForm(box);
+  const e = S.sel && live().find(x => x.id === S.sel);
+  if (!e) return box.replaceChildren(h('p',{className:'soft'}, live().length ? 'Choose a login to see it here.' : ''));
+  const line = (label, value, ...acts) => value && h('div',{className:'field'}, h('label',null,label), h('div',{className:'value'}, value, ...acts));
+  const copyBtn = (label, v, secret) => { const b = h('button',{className:'quiet',onclick:()=>copy(v,label,secret)},'Copy'); b.setAttribute('aria-label','Copy '+label); return b; };
+  const pw = h('div',{className:'secret'},'••••••••••••'), show = h('button',{className:'quiet'},'Show'); let on = false;
+  show.onclick = () => { on = !on; show.textContent = on ? 'Hide' : 'Show'; if (on) paintSecret(pw, e.password); else pw.textContent = '••••••••••••'; };
+  const site = /^https?:\/\//i.test(e.url) ? e.url : 'https://' + e.url;
+  box.replaceChildren(h('div',{className:'inner'}, h('h2',null,e.title),
+    line('Username', e.username && h('div',null,e.username), copyBtn('username', e.username)),
+    line('Password', e.password && pw, show, copyBtn('password', e.password, true)),
+    line('Website', e.url && h('div',null,e.url), S.api ? h('button',{className:'quiet',onclick:()=>S.api.open_url(site)},'Open') : h('a',{href:site,target:'_blank',rel:'noopener noreferrer',style:'padding:9px 10px;color:var(--accent);font-weight:600'},'Open')),
+    line('Notes', e.notes && h('div',null,e.notes)),
+    h('p',{className:'soft',style:'margin-bottom:16px;font-size:14px'}, 'Last changed ' + new Date(e.updated).toLocaleDateString([], {dateStyle:'medium'})),
+    h('div',{className:'row'}, h('button',{onclick:()=>select(e.id,true)},'Edit'),
+      h('button',{className:'danger',onclick:()=>ask(`Delete ${e.title}?`,'It will be removed from your computer and your phone.','Delete',async()=>{
+        try { await change({entries:S.data.entries.map(x => x.id === e.id ? {id:e.id,deleted:true,updated:Math.max(Date.now(), e.updated+1)} : x)}); leave(); toast('Deleted'); } catch (x) { toast(fail(x)); } })},'Delete'))));
+}
+function renderForm(box){
+  const e = live().find(x => x.id === S.sel) || {title:'',username:'',password:'',url:'',notes:''};
+  const inp = (id, v) => h('input',{type:'text',id,value:v,autocomplete:'off',autocapitalize:'none',spellcheck:false});
+  const f = { title:inp('f-title',e.title), username:inp('f-user',e.username), password:inp('f-pass',e.password), url:inp('f-url',e.url), notes:h('textarea',{id:'f-notes',value:e.notes}) };
+  f.title.autocapitalize = 'words'; f.password.className = 'secret masked';
+  Object.values(f).forEach(i => i.addEventListener('input', () => i.setAttribute('data-changed','')));
+  const show = h('button',{type:'button',onclick:()=>{ show.textContent = f.password.classList.toggle('masked') ? 'Show' : 'Hide'; }},'Show');
+  const len = h('input',{type:'range',id:'g-len',min:12,max:40,value:20}), sym = h('input',{type:'checkbox',id:'g-sym',checked:true}), lab = h('label',{htmlFor:'g-len'},'20 characters');
+  const gen = () => { lab.textContent = `${len.value} characters`; f.password.value = makePassword(+len.value, sym.checked); f.password.setAttribute('data-changed',''); f.password.classList.remove('masked'); show.textContent = 'Hide'; };
+  const panel = h('div',{className:'gen',hidden:true}, h('div',{className:'row'},lab,len), h('div',{className:'row',style:'justify-content:space-between'}, h('label',{className:'check'},sym,'Use symbols'), h('button',{className:'quiet',type:'button',onclick:gen},'Try another')));
+  len.oninput = sym.onchange = gen;
+  const err = h('p',{className:'error',role:'alert'}), save = h('button',{className:'primary'},'Save');
+  save.onclick = async () => {
+    const v = Object.fromEntries(Object.entries(f).map(([k,i]) => [k, k === 'password' || k === 'notes' ? i.value : i.value.trim()]));
+    if (!v.title) { err.textContent = 'Give this login a name.'; f.title.focus(); return; }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(v.url) && !/^https?:\/\//i.test(v.url) && !/^[^:/]+:\d/.test(v.url)) { err.textContent = 'The website should start with https://'; f.url.focus(); return; }
+    save.disabled = true; const now = Date.now(), id = e.id || b64(rnd(12)), n = {id, ...v, created:e.created || now, updated:Math.max(now, (e.updated||0)+1)};
+    try { await change({entries:[...S.data.entries.filter(x => x.id !== id), n]}); S.edit = false; S.sel = id; render(); toast('Saved'); }
+    catch (x) { err.textContent = fail(x); save.disabled = false; }
+  };
+  [f.title,f.username,f.password,f.url].forEach(i => onEnter(i, () => save.click()));
+  const field = (label, i, ...more) => h('div',{className:'field'}, h('label',{htmlFor:i.id},label), ...(more.length ? more : [i]));
+  box.replaceChildren(h('div',{className:'inner'}, h('h2',null, e.id ? 'Edit login' : 'New login'),
+    field('Name', f.title), field('Username or email', f.username),
+    field('Password', f.password, h('div',{className:'row',style:'flex-wrap:nowrap'}, f.password, show), h('button',{className:'quiet',type:'button',style:'padding-left:0',onclick:()=>{ if (panel.hidden) { panel.hidden = false; gen(); } else panel.hidden = true; }},'Make a strong password'), panel),
+    field('Website', f.url), field('Notes', f.notes), err,
+    h('div',{className:'row'}, save, h('button',{onclick:()=>guard(()=>{ S.edit = false; e.id ? render() : leave(); })},'Cancel'))));
+}
+
+/* ============================================================ actions */
+async function copy(text, label, secret){
+  try {
+    if (S.api) { const r = await S.api.copy(text, !!secret); if (r.error) throw Error(r.error); }
+    else {
+      let ok = false;
+      if (navigator.clipboard) ok = await navigator.clipboard.writeText(text).then(()=>true, ()=>false);
+      if (!ok) { const t = h('textarea',{value:text,readOnly:true,style:'position:fixed;top:0;opacity:0'}); document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
+      if (!ok) throw Error('This browser would not copy it. Choose Show and copy it by hand.');
+    }
+    toast(`Copied ${label}` + (S.api && secret ? '. It clears in 30 seconds.' : ''));
+  } catch (e) { toast(fail(e)); }
+}
+async function saveFile(){
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  const name = `phone-changes-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.vault.txt`;
+  const file = new File([JSON.stringify(S.pending || S.doc)], name, {type:'text/plain'});
+  let how = 'shared';
+  try {
+    if (navigator.canShare && navigator.canShare({files:[file]}) && matchMedia('(pointer:coarse)').matches) await navigator.share({files:[file]});
+    else throw 0;
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    how = 'downloaded'; const a = h('a',{href:URL.createObjectURL(file),download:name}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
+  }
+  const dl = $('dlg');
+  dl.replaceChildren(h('h2',null,'Is the file in your Drive vault folder?'),
+    h('p',{className:'soft'}, how === 'shared' ? `${name} belongs in the Drive folder that holds passwords.vault.` : `${name} was downloaded. Move it to the Drive folder that holds passwords.vault.`),
+    h('p',{className:'soft'},'Your computer adds the changes the next time you open the app there.'),
+    h('div',{className:'row'}, h('button',{onclick:()=>dl.close()},'Not yet'), h('button',{className:'primary',onclick:()=>{ S.dirty = false; if (S.pending) S.pending = null; else keep(); dl.close(); S.key ? renderBanner() : gateUnlock(); }},'Yes, it is there')));
+  dl.showModal();
+}
+function settings(){
+  const d = $('dlg'), cur = pwInput('c0','current-password'), a = pwInput('c1','new-password'), b = pwInput('c2','new-password'), err = h('p',{className:'error',role:'alert'}), btn = h('button',{className:'primary'},'Change password');
+  btn.onclick = async () => {
+    err.textContent = newPasswordProblem(a.value, b.value); if (err.textContent) return;
+    btn.disabled = true;
+    try {
+      await sync(); await unseal(await deriveKey(cur.value, S.key.salt, S.key.iter), S.doc).catch(() => { throw Error('The current password is not right.'); });
+      const next = await deriveKey(a.value, b64(rnd(16)), ITER);
+      const job = chain.then(async () => { const c = canon(S.data), text = await seal(next, S.data), r = await S.api.save(text, S.hash, []); if (!r.ok) throw Error(r.error || 'The vault just changed. Try again.'); S.key = next; S.hash = r.hash; S.mainCanon = c; S.doc = parseDoc(text); });
+      chain = job.catch(()=>{}); await job; d.close(); d.replaceChildren(); toast('Master password changed');
+    } catch (e) { err.textContent = fail(e); btn.disabled = false; }
+  };
+  d.replaceChildren(h('h2',null,'Settings'),
+    ...(S.api ? [h('label',null,'Vault folder'), h('div',{className:'path'},S.folder), h('button',{onclick:()=>S.api.show_folder()},'Show folder'),
+      h('h2',{style:'margin-top:22px'},'Change master password'), h('p',{className:'soft'},'Save any changes from your phone to Drive first.'),
+      h('div',{className:'field'},h('label',{htmlFor:'c0'},'Current password'),cur), h('div',{className:'field'},h('label',{htmlFor:'c1'},'New password'),a), h('div',{className:'field'},h('label',{htmlFor:'c2'},'Type it again'),b), err]
+      : [h('p',{className:'soft'},'To change the master password, use the app on your computer.')]),
+    h('div',{className:'row'}, h('button',{onclick:()=>{ d.close(); d.replaceChildren(); }},'Close'), S.api && btn));
+  d.showModal();
+}
+
+/* leave the details page, keeping the phone's Back button in step */
+function leave(){ if (!S.api && history.state && history.state.open) { S.edit = false; history.back(); } else closeDetail(); }
+addEventListener('popstate', () => { if (!S.data || $('vault').hidden) return; if (formDirty()) { push(); guard(leave); } else closeDetail(); });
+$('back').onclick = () => guard(leave);
+$('add').onclick = () => select(null, true);
+$('lock').onclick = () => guard(() => lock());
+$('settings').onclick = settings;
+$('search').oninput = renderList;
+addEventListener('beforeunload', e => { if (!S.api && S.dirty && !S.kept) { e.preventDefault(); e.returnValue = ''; } });
+
+/* lock after five quiet minutes, also when a phone wakes up again */
+['pointerdown','keydown','wheel','touchstart'].forEach(t => addEventListener(t, () => { if (Date.now() - S.touched < LOCK_MS) S.touched = Date.now(); }, {passive:true,capture:true}));
+const idle = () => { if (S.key && Date.now() - S.touched >= LOCK_MS) lock('Locked after five minutes without use.'); };
+setInterval(idle, 5000); document.addEventListener('visibilitychange', idle);
+
+/* pick up changes from the phone or another computer */
+const refresh = async () => { if (!S.api || !S.key || S.edit || $('dlg').open) return; const c = canon(S.data); try { await sync(); if (S.key && !S.edit && canon(S.data) !== c) render(); } catch {} };
+addEventListener('focus', refresh); setInterval(refresh, 60000);
+
+/* start: the phone page carries the encrypted vault; the PC app adds a bridge */
+(() => {
+  const emb = JSON.parse($('embedded').textContent);
+  if (emb) { S.doc = parseDoc(JSON.stringify(emb)); S.web = false; return start(); }
+  if (S.web) {
+    if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    recall(); return start();
+  }
+  let done = false; const go = () => { if (done) return; done = true; S.api = window.pywebview && window.pywebview.api || null; start(); };
+  window.pywebview && window.pywebview.api && window.pywebview.api.status ? go() : (addEventListener('pywebviewready', go), setTimeout(go, 8000));
+})();
+</script>
+</body>
+</html>
