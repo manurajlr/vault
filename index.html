@@ -640,6 +640,7 @@ function driveSettings(){   // on the phone
     h('p',{className:'soft'}, canShare() ? 'Save whenever you like, and choose the folder on your phone\u2019s save screen.' : 'Save whenever you like. The file is downloaded, and you move it to your vault folder.'),
     h('div',{className:'row',style:left}, h('button',{onclick:()=>{ d.close(); saveByHand(); }},'Save to Drive'), latest),
     h('p',{className:'soft',style:'margin-top:16px'},'Or choose your Drive folder once, and this phone saves there by itself.'),
+    h('p',{className:'soft'},'Already connected on another device? Tap Get the latest file instead.'),
     h('div',{className:'row',style:left}, h('button',{onclick:connectPhone},'Connect Google Drive'))];
 }
 function phoneSettings(){   // on a computer
