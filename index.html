@@ -97,6 +97,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 dialog h2{font-size:19px;margin-bottom:8px}
 dialog p{margin-bottom:16px}
 dialog .row{justify-content:flex-end}
+.pick{display:flex;flex-direction:column;gap:6px;max-height:38vh;overflow:auto;margin:0 0 14px}.pick button{text-align:left;flex:none}
 .steps{padding-left:20px;margin:0 0 16px}.steps li{margin-bottom:14px}.steps p{margin-bottom:8px}
 #toast{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .15s}
 #toast.on{opacity:1}
@@ -142,12 +143,12 @@ dialog .row{justify-content:flex-end}
 
 <script type="text/plain" id="gscript">// Password Vault: lets your phone save to Google Drive by itself.
 //
-// It works in one folder. It reads passwords.vault there, which is encrypted, and keeps the phone's own encrypted files
-// (vault-changes-...). It opens nothing else in your Drive, knows no password, and does nothing for anyone who does not
-// have the key below. To stop it: Deploy > Manage deployments > Archive, or delete this project.
+// It works with the vault files only: it reads passwords.vault, which is encrypted, and keeps the phone's own encrypted
+// files (vault-changes-...) beside it. It can show the page the names of your folders, so that you can choose one. It opens
+// nothing else in your Drive, knows no password, and does nothing for anyone who does not have the key below.
+// To stop it: Deploy > Manage deployments > Archive, or delete this project.
 
 const KEY = THE_KEY;
-const FOLDER = THE_FOLDER;
 const MAIN = 'passwords.vault';
 const CHANGES = /^(vault|phone)-changes-[\w-]{1,60}\.vault\.txt$/;
 
@@ -168,25 +169,62 @@ function say(what) {
   return ContentService.createTextOutput(JSON.stringify(what)).setMimeType(ContentService.MimeType.JSON);
 }
 
-// The folder with that name that holds the vault; the newest one, if there are several.
-function find() {
+// The vault in a folder; the newest one, if there are several.
+function vaultIn(dir) {
   let best = null;
-  const dirs = DriveApp.getFoldersByName(FOLDER);
-  while (dirs.hasNext()) {
-    const dir = dirs.next(), files = dir.getFilesByName(MAIN);
-    while (files.hasNext()) {
-      const file = files.next(), time = file.getLastUpdated().getTime();
-      if (!dir.isTrashed() && !file.isTrashed() && (!best || time > best.time)) best = { dir: dir, file: file, time: time };
-    }
+  const files = dir.getFilesByName(MAIN);
+  while (files.hasNext()) {
+    const file = files.next();
+    if (!file.isTrashed() && (!best || file.getLastUpdated() > best.getLastUpdated())) best = file;
   }
   return best;
 }
 
+// Which vault it is: a random number that every vault file carries openly.
+function saltOf(file) {
+  try { return String(JSON.parse(file.getBlob().getDataAsString('UTF-8')).salt || '?'); } catch (x) { return '?'; }
+}
+
+// The folders that hold a vault already.
+function places() {
+  const out = [], files = DriveApp.getFilesByName(MAIN);
+  while (files.hasNext() && out.length < 20) {
+    const file = files.next(), dirs = file.getParents();
+    if (file.isTrashed() || !dirs.hasNext()) continue;
+    const dir = dirs.next();
+    out.push({ id: dir.getId(), name: dir.getName(), time: file.getLastUpdated().getTime(), salt: saltOf(file) });
+  }
+  return { places: out };
+}
+
+// The names of the folders inside one, for choosing.
+function inside(id) {
+  const dir = id ? DriveApp.getFolderById(id) : DriveApp.getRootFolder(), up = dir.getParents(), kids = dir.getFolders(), out = [], file = vaultIn(dir);
+  while (kids.hasNext() && out.length < 500) {
+    const kid = kids.next();
+    if (!kid.isTrashed()) out.push({ id: kid.getId(), name: kid.getName() });
+  }
+  return { folder: { id: dir.getId(), name: dir.getName() }, up: up.hasNext() ? up.next().getId() : '', salt: file ? saltOf(file) : '', folders: out };
+}
+
+const isVault = function (text) { return typeof text === 'string' && text.length <= 5000000 && JSON.parse(text).format === 'pwvault'; };
+
 function answer(ask) {
-  const here = find(), out = {};
-  if (!here) return { error: 'folder' };
+  if (ask.look) return places();
+  if (typeof ask.list === 'string') return inside(ask.list);
+  let dir;
+  try { dir = DriveApp.getFolderById(String(ask.dir)); } catch (x) { return { error: 'folder' }; }
+  if (dir.isTrashed()) return { error: 'folder' };
+  if (ask.start) {
+    // A new vault in a folder that has none. One that is there is never replaced.
+    if (!isVault(ask.start)) return { error: 'file' };
+    if (vaultIn(dir)) return { error: 'there' };
+    dir.createFile(Utilities.newBlob(ask.start, 'application/octet-stream', MAIN));
+  }
+  const here = { dir: dir, file: vaultIn(dir) }, out = {};
+  if (!here.file) return { error: 'folder' };
   if (ask.save) {
-    if (!CHANGES.test(ask.save.name) || ask.save.text.length > 5000000 || JSON.parse(ask.save.text).format !== 'pwvault') return { error: 'file' };
+    if (!CHANGES.test(ask.save.name) || !isVault(ask.save.text)) return { error: 'file' };
     // The phone names the files whose contents are already in the new one. They go to the bin, after the new one is there.
     const before = [];
     for (const name of [ask.save.name].concat(ask.save.old || [])) {
@@ -328,6 +366,14 @@ function merge(a, b){
     if (!o || e.updated > o.updated || (e.updated === o.updated && JSON.stringify(e) > JSON.stringify(o))) m.set(e.id, e); }
   return { entries: [...m.values()] };
 }
+/* Each master password has its own salt. When one device changes it, the vault notes
+   the new salt here (hidden like a deleted entry), so that all devices end up with the
+   latest one, whichever of them it was changed on.                                  */
+const MASTER = '~master';
+const newMaster = (data, key) => { const old = data.entries.find(e => e.id === MASTER); return merge(data, { entries: [{ id: MASTER, deleted: true, updated: Math.max(Date.now(), old ? old.updated + 1 : 0), salt: key.salt }] }); };
+const pickKey = (data, usual, other) => { const e = data.entries.find(x => x.id === MASTER); return e && e.salt === other.salt ? other : usual; };
+const sameKey = (k, doc) => doc.salt === k.salt && doc.iterations === k.iter;
+const retire = (old, now) => { S.past = [...new Set([...S.past, ...old])].filter(s => s !== now.salt).slice(-20); };
 function makePassword(len, symbols){
   const sets = ['abcdefghijkmnpqrstuvwxyz','ABCDEFGHJKLMNPQRSTUVWXYZ','23456789']; if (symbols) sets.push('!@#$%^&*-_=+?');
   const all = sets.join(''), lim = 256 - 256 % all.length;
@@ -336,12 +382,12 @@ function makePassword(len, symbols){
 }
 
 /* ============================================================ state */
-const S = { api:null, doc:null, key:null, data:null, hash:null, mainCanon:null, sel:null, edit:false, dirty:false, touched:Date.now(), folder:'', skipped:'', pending:null, fresh:false, web:/^https?:$/.test(location.protocol), kept:false, place:'' };
+const S = { api:null, doc:null, key:null, data:null, hash:null, mainCanon:null, sel:null, edit:false, dirty:false, touched:Date.now(), folder:'', skipped:'', odd:[], later:[], mine:null, chosen:null, past:[], fresh:false, web:/^https?:$/.test(location.protocol), kept:false, place:'' };
 const LOCK_MS = 5 * 60000;
 /* On its own web address the page keeps the encrypted vault on this device, so
    the file is only chosen again to fetch changes made on the computer.     */
-function keep(){ if (!S.web || S.api || !S.doc) return; try { localStorage.setItem('pwvault', JSON.stringify({doc:S.doc, dirty:S.dirty, fresh:S.fresh})); S.kept = true; } catch { S.kept = false; } }
-function recall(){ if (!S.web) return; try { S.place = localStorage.getItem('pwvault-place') || ''; } catch {} try { const k = JSON.parse(localStorage.getItem('pwvault')); if (k) { S.doc = parseDoc(JSON.stringify(k.doc)); S.dirty = !!k.dirty; S.fresh = !!k.fresh; S.kept = true; } } catch {} }
+function keep(){ if (!S.web || S.api || !S.doc) return; try { localStorage.setItem('pwvault', JSON.stringify({doc:S.doc, dirty:S.dirty, fresh:S.fresh, past:S.past})); S.kept = true; } catch { S.kept = false; } }
+function recall(){ if (!S.web) return; try { S.place = localStorage.getItem('pwvault-place') || ''; } catch {} try { const k = JSON.parse(localStorage.getItem('pwvault')); if (k) { S.doc = parseDoc(JSON.stringify(k.doc)); S.dirty = !!k.dirty; S.fresh = !!k.fresh; S.past = Array.isArray(k.past) ? k.past : []; S.kept = true; } } catch {} }
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids){
   const el = document.createElement(tag);
@@ -365,9 +411,9 @@ async function syncOnce(){
       catch { throw Error('The vault in Drive changed and this password no longer opens it. Lock the app and unlock it again.'); }
       S.data = merge(S.data, theirs); S.mainCanon = canon(theirs); S.hash = disk.main.hash;
     }
-    const used = [], bad = [];
-    for (const x of disk.extras){ try { S.data = merge(S.data, await unseal(key, parseDoc(x.text))); used.push(x.name); } catch { bad.push(x.name); } }
-    S.skipped = bad.join(', ');
+    const used = [], bad = [], odd = [];
+    for (const x of disk.extras){ try { S.data = merge(S.data, await unseal(key, parseDoc(x.text))); used.push(x.name); } catch { bad.push(x.name); try { const doc = parseDoc(x.text); if (!sameKey(key, doc)) odd.push({ name: x.name, doc }); } catch {} } }
+    S.skipped = bad.join(', '); S.odd = odd;
     if (disk.main && !used.length && canon(S.data) === S.mainCanon) return;
     const text = await seal(key, S.data), c = canon(S.data);
     const r = await S.api.save(text, disk.main ? disk.main.hash : null, used);
@@ -386,24 +432,26 @@ async function change(next){ const before = S.data; S.data = next; try { await s
    deleted, so that older versions of the app carry it along unseen.        */
 const LINK = '~drive-link', NEW_SCRIPT = 'https://script.google.com/create';
 const SCRIPT_URL = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,200}\/exec$/;
-const goodLink = l => l && SCRIPT_URL.test(l.url) && /^[\w-]{20,80}$/.test(l.key) ? { url: l.url, key: l.key } : null;
+const goodLink = l => l && SCRIPT_URL.test(l.url) && /^[\w-]{20,80}$/.test(l.key) ? { url: l.url, key: l.key, ...(/^[\w-]{5,200}$/.test(l.dir) ? { dir: l.dir, name: String(l.name || '') } : {}) } : null;   // without dir: a script of the first version, which has its folder's name in it
 const linkEntry = () => S.data && S.data.entries.find(e => e.id === LINK);
 const link = () => { const e = linkEntry(); return e ? goodLink(e.link) : null; };
-const setLink = v => { const old = linkEntry(); return change({ entries: [...S.data.entries.filter(e => e.id !== LINK), { id: LINK, deleted: true, updated: Math.max(Date.now(), old ? old.updated + 1 : 0), ...v }] }); };
+const withLink = v => { const old = linkEntry(); return { entries: [...S.data.entries.filter(e => e.id !== LINK), { id: LINK, deleted: true, updated: Math.max(Date.now(), old ? old.updated + 1 : 0), ...v }] }; };
+const setLink = v => change(withLink(v));
 const LATE = 90000;   // Drive can take a moment to show everything; only then is a missing change sent again
 const D = { remote: null, seen: [], stamp: '', lack: 0, at: 0, tried: 0, problem: '', hold: false, running: null, again: false, timer: 0 };   // hold: waiting for the new master password
 const driveReset = () => { clearTimeout(D.timer); Object.assign(D, { remote: null, seen: [], stamp: '', lack: 0, at: 0, tried: 0, problem: '', hold: false, again: false }); };
 
-async function askDrive(l, more){
-  const body = JSON.stringify({ key: l.key, ...more }), stop = new AbortController(), timer = setTimeout(() => stop.abort(), 45000);
+async function askDrive(l, more, part = 'stamp'){
+  const body = JSON.stringify({ key: l.key, dir: l.dir, ...more }), stop = new AbortController(), timer = setTimeout(() => stop.abort(), 45000);
   let r;
   // Sent as plain text: for anything else the browser asks Google's server first, which does not answer that.
   try { r = await (await fetch(l.url, { method: 'POST', body, credentials: 'omit', cache: 'no-store', keepalive: body.length < 50000, signal: stop.signal })).json(); }
   catch { throw Object.assign(Error('Google Drive could not be reached.'), { away: true }); }
   finally { clearTimeout(timer); }
-  if (!r || r.error || typeof r.stamp !== 'string') { const why = String(r && r.error || 'no answer');
-    throw Object.assign(Error(why === 'key' ? 'The connection to Google Drive is no longer valid. Connect your phone again on your computer.'
-      : why === 'folder' ? 'passwords.vault cannot be found in your Google Drive.' : `Google Drive could not be used (${why.slice(0, 200)}).`), { why }); }
+  if (!r || r.error || r[part] === undefined) { const why = String(r && r.error || (r && part !== 'stamp' && r.stamp !== undefined ? 'old' : 'no answer'));
+    throw Object.assign(Error(why === 'key' ? 'The connection to Google Drive is no longer valid. Connect it again in Settings.'
+      : why === 'folder' ? 'passwords.vault cannot be found in its Google Drive folder.'
+      : why === 'there' ? 'There is a vault in this folder already.' : why === 'old' ? 'The script at Google is an older one. Connect again in Settings to replace it.' : `Google Drive could not be used (${why.slice(0, 200)}).`), { why }); }
   return r;
 }
 const changesName = () => { const d = new Date(), p = n => String(n).padStart(2, '0');
@@ -425,10 +473,11 @@ async function driveOnce(){
 async function takeDrive(r, key){
   if (r.text !== undefined) {
     const main = parseDoc(r.text), texts = (r.extras || []).map(x => { try { return { name: x.name, doc: parseDoc(x.text) }; } catch { return null; } }).filter(Boolean);
-    const other = main.salt !== key.salt || main.iterations !== key.iter;
-    let rem = other ? { entries: [] } : await unseal(key, main); const seen = [];
-    for (const x of texts) try { rem = merge(rem, await unseal(key, x.doc)); seen.push(x.name); } catch {}
-    if (other) { S.data = merge(S.data, rem); D.seen = seen; D.hold = true; askNewMaster(main); throw Error('The master password was changed on another device. Unlock with the new one.'); }
+    let rem = sameKey(key, main) ? await unseal(key, main) : { entries: [] }; const seen = [];
+    for (const x of texts) if (sameKey(key, x.doc)) try { rem = merge(rem, await unseal(key, x.doc)); seen.push(x.name); } catch {}
+    // Made with a master password that this device has not had: changed on another one. Those it has had are only behind.
+    const news = [{ doc: main, main: true }, ...texts].find(x => !sameKey(key, x.doc) && !S.past.includes(x.doc.salt));
+    if (news) { S.data = merge(S.data, rem); D.seen = seen; D.hold = true; askNewMaster(news); throw Error('The master password was changed on another device. Unlock with the new one.'); }
     D.remote = rem; D.seen = seen; D.stamp = r.stamp;
   }
   if (!D.remote) return;
@@ -459,71 +508,146 @@ async function driveNow(){
     h('div',{className:'row'}, h('button',{onclick:()=>d.close()},'Close'), S.dirty ? h('button',{onclick:()=>{ d.close(); saveByHand(); }},'Save by hand') : '', h('button',{className:'primary',onclick:()=>{ d.close(); driveNow(); }},'Try again')));
   d.showModal();
 }
-/* The vault in Drive has another master password now: take it over, with what was changed here. */
-function askNewMaster(doc){
+/* A file in Drive has another master password: open it with that one and join it. */
+function askNewMaster({ doc, name, main }){
   const d = $('dlg'); if (d.open || S.edit) return;
   const a = pwInput('n1','current-password'), err = h('p',{className:'error',role:'alert'}), btn = h('button',{className:'primary'},'Unlock');
+  const shut = () => { d.close(); d.replaceChildren(); };
   const go = async () => {
     if (!a.value || btn.disabled) return; btn.disabled = true; err.textContent = '';
     try {
       const key = await deriveKey(a.value, doc.salt, doc.iterations); let theirs;
       try { theirs = await unseal(key, doc); } catch { throw Error('That master password is not right.'); }
-      const job = chain.then(async () => { if (!S.key) return; S.data = merge(S.data, theirs); S.key = key; S.doc = parseDoc(await seal(key, S.data));
-        S.dirty = D.seen.length > 0 || canon(S.data) !== canon(theirs); D.remote = null; D.stamp = ''; D.problem = ''; D.hold = false; keep(); });
-      chain = job.catch(() => {}); await job; d.close(); d.replaceChildren(); if (S.key) { render(); drive(); }
+      const job = chain.then(async () => { if (!S.key) return; const was = S.key, all = merge(S.data, theirs), m = all.entries.find(e => e.id === MASTER);
+        const next = main ? (m && m.salt === was.salt ? was : key) : pickKey(all, was, key);
+        S.doc = parseDoc(await seal(next, all)); S.data = all; S.key = next; retire([was.salt, key.salt], next);
+        S.dirty = D.seen.length > 0 || next !== key || canon(all) !== canon(theirs); D.remote = null; D.stamp = ''; D.problem = ''; D.hold = false; keep(); });
+      chain = job.catch(() => {}); await job; shut(); if (S.key) { render(); drive(); }
     } catch (e) { err.textContent = fail(e); btn.disabled = false; a.select(); }
   };
   btn.onclick = go; onEnter(a, go);
-  d.replaceChildren(h('h2',null,'Your master password was changed'), h('p',{className:'soft'},'It was changed on another device. Type the new one to go on. Nothing from this device is lost.'),
-    h('div',{className:'field'},h('label',{htmlFor:'n1'},'New master password'),a), err, h('div',{className:'row'}, h('button',{onclick:()=>{ d.close(); d.replaceChildren(); }},'Later'), btn));
+  d.replaceChildren(h('h2',null,main ? 'Your master password was changed' : 'A file in Drive has another master password'),
+    h('p',{className:'soft'},main ? 'It was changed on another device. Type the new one to go on. Nothing from this device is lost.' : `${name} comes from another device. Type the master password used there to add its logins.`),
+    h('div',{className:'field'},h('label',{htmlFor:'n1'},main ? 'New master password' : 'Its master password'),a), err,
+    h('div',{className:'row'}, main ? h('button',{onclick:shut},'Later') : h('button',{onclick:()=>{ retire([doc.salt], S.key); keep(); D.hold = false; D.stamp = ''; D.problem = ''; shut(); drive(); }},'Leave it out'), btn));
+  d.showModal(); a.focus();
+}
+/* The same on a computer: a phone's file with another master password lies in the folder. */
+function askOdd(){
+  const x = S.odd.find(o => !S.later.includes(o.name)), d = $('dlg'); if (!x || d.open || S.edit || !S.key) return;
+  const a = pwInput('o1','current-password'), err = h('p',{className:'error',role:'alert'}), btn = h('button',{className:'primary'},'Add');
+  const shut = () => { d.close(); d.replaceChildren(); };
+  const go = async () => {
+    if (!a.value || btn.disabled) return; btn.disabled = true; err.textContent = '';
+    try {
+      const key = await deriveKey(a.value, x.doc.salt, x.doc.iterations); let theirs, changed = false;
+      try { theirs = await unseal(key, x.doc); } catch { throw Error('That master password is not right.'); }
+      const job = chain.then(async () => { await syncOnce(); if (!S.key) return; const all = merge(S.data, theirs), next = pickKey(all, S.key, key), text = await seal(next, all);
+        const r = await S.api.save(text, S.hash, [x.name]); if (!r.ok) throw Error(r.error || 'The vault just changed. Try again.');
+        changed = next !== S.key; S.data = all; S.key = next; S.hash = r.hash; S.mainCanon = canon(all); S.doc = parseDoc(text); S.odd = S.odd.filter(o => o.name !== x.name); S.skipped = S.odd.map(o => o.name).join(', '); });
+      chain = job.catch(() => {}); await job; shut(); if (!S.key) return;
+      render(); toast(changed ? 'Added. Use this master password from now on.' : 'Added the changes from your other device'); askOdd();
+    } catch (e) { err.textContent = fail(e); btn.disabled = false; a.select(); }
+  };
+  btn.onclick = go; onEnter(a, go);
+  d.replaceChildren(h('h2',null,'Another device uses a different master password'),
+    h('p',{className:'soft'},'If you changed it on your phone, type the new one here. The logins from there are then added, and this vault uses the password you set last.'),
+    h('div',{className:'path'},x.name), h('div',{className:'field'},h('label',{htmlFor:'o1'},'Master password on the other device'),a), err,
+    h('div',{className:'row'}, h('button',{onclick:()=>{ S.later.push(x.name); shut(); askOdd(); }},'Later'), btn));
   d.showModal(); a.focus();
 }
 
-/* Setting it up, on a computer */
+/* Setting it up, on the phone itself or on a computer */
+const webApp = text => { const t = text.trim(); return /^AKfycb[\w-]{20,200}$/.test(t) ? `https://script.google.com/macros/s/${t}/exec` : t.replace(/\/macros\/u\/\d+\/s\//, '/macros/s/').replace(/\/exec[?#].*$/, '/exec'); };
 function connectPhone(){
   const d = $('dlg'), old = linkEntry(), name = S.folder.split(/[\\/]/).filter(Boolean).pop() || '';
   const key = old && (old.draft || old.link && old.link.key) || b64(rnd(24)).replace(/\+/g, '-').replace(/\//g, '_');
   const url = h('input',{type:'text',id:'l-url',autocomplete:'off',autocapitalize:'none',spellcheck:false,placeholder:'https://script.google.com/macros/s/.../exec'}), err = h('p',{className:'error',role:'alert'});
   const copyIt = h('button',null,'Copy the script'), go = h('button',{className:'primary'},'Connect');
   copyIt.onclick = async () => { try {
+      await copy($('gscript').textContent.replace('THE_KEY', () => JSON.stringify(key)), 'the script');   // first: a phone allows it only right after the tap
       const e = linkEntry(); if (!e || (e.draft || e.link && e.link.key) !== key) await setLink({ link: e && e.link || null, draft: key });   // the same key, should this be interrupted
-      await copy($('gscript').textContent.replace('THE_KEY', () => JSON.stringify(key)).replace('THE_FOLDER', () => JSON.stringify(name)), 'the script');
     } catch (e) { err.textContent = fail(e); } };
   go.onclick = async () => {
-    err.textContent = ''; const l = goodLink({ url: url.value.trim(), key });
-    if (!l) { err.textContent = /\/dev$/.test(url.value.trim()) ? 'This is the test address. Use the one that ends with /exec.' : 'This is not the address of the web app. It starts with https://script.google.com/macros/s/ and ends with /exec.'; return; }
+    err.textContent = ''; const at = webApp(url.value), l = goodLink({ url: at, key });
+    if (!l) { err.textContent = /\/dev$/.test(at) ? 'This is the test address. Use the one that ends with /exec.' : 'This is not the address of the web app. It starts with https://script.google.com/macros/s/ and ends with /exec.'; return; }
     go.disabled = true; go.textContent = 'Checking';
     try {
-      let r; try { r = await askDrive(l, { stamp: '' }); } catch (e) {
+      let r; try { r = await askDrive(l, { look: 1 }, 'places'); } catch (e) {
         throw Error(e.away ? 'Google did not answer as expected. Check your internet connection, that the script was saved before you pressed Deploy, and that \u201cWho has access\u201d is set to Anyone.'
-          : e.why === 'key' ? 'The script at this address has another key. Copy the script again, replace everything at Google, save it, and publish a new version: Deploy, Manage deployments, the pencil, New version.'
-          : e.why === 'folder' ? `The script does not find passwords.vault in a folder called \u201c${name}\u201d. Check that it is the same Google account, and that Google Drive has finished uploading.`
+          : e.why === 'key' || e.why === 'old' ? 'The script at this address has another key. Copy the script again, replace everything at Google, save it, and publish a new version: Deploy, Manage deployments, the pencil, New version.'
           : /permission|authori/i.test(e.why) ? 'The script may not use your Google Drive yet. At Google, press Run once and allow it, then try again.' : fail(e)); }
-      if (parseDoc(r.text).salt !== S.key.salt) throw Error('The script found a different vault. Check that it is the same Google account and folder.');
-      await setLink({ link: l }); d.close(); d.replaceChildren(); settings(); toast('Connected');
+      const all = r.places.filter(p => p.salt === S.key.salt).sort((a, b) => b.time - a.time), named = S.api ? all.filter(p => p.name === name) : [];
+      if (S.api && !all.length) throw Error(`The script does not find this vault in Google Drive. Check that it is the same Google account, that the folder \u201c${name}\u201d is in Google Drive, and that Drive has finished uploading.`);
+      const only = all.length === 1 ? all[0] : named.length === 1 ? named[0] : null;
+      if (only) await useFolder(l, only); else chooseFolder(l, all);
     } catch (e) { err.textContent = fail(e); }
     go.disabled = false; go.textContent = 'Connect';
   };
   onEnter(url, () => go.click());
   const open = S.api && !S.api.web ? h('button',{onclick:()=>S.api.open_url(NEW_SCRIPT)},'Open Google Apps Script') : h('a',{href:NEW_SCRIPT,target:'_blank',rel:'noopener noreferrer',style:'color:var(--accent);font-weight:600'},'Open Google Apps Script');
-  d.replaceChildren(h('h2',null,'Connect your phone'),
-    h('p',{className:'soft'},'A phone\u2019s browser cannot save in Google Drive. A small script in your own Google account can do it, free of charge. You set it up once.'),
+  d.replaceChildren(...[h('h2',null,S.api ? 'Connect your phone' : 'Connect Google Drive'),
+    h('p',{className:'soft'},'A phone\u2019s browser cannot save in Google Drive by itself. A small script in your own Google account can do it, free of charge. You set it up once.'),
+    !S.api && h('p',{className:'soft'},'You can do this here or on any computer. Google\u2019s page is made for a large screen, so it is easier on a computer. If Vault locks in between, unlock it and come back here: the script stays valid.'),
     h('ol',{className:'steps'},
       h('li',null,h('p',null,'Copy the script.'),copyIt),
-      h('li',null,h('p',null,`Open Google Apps Script and sign in with the account that has the folder \u201c${name}\u201d. Delete what is in the editor, paste the script, and press the Save icon.`),open),
+      h('li',null,h('p',null,`Open Google Apps Script and sign in with ${S.api ? `the account that has the folder \u201c${name}\u201d` : 'your Google account'}. Delete what is in the editor, paste the script, and press the Save icon.`),open),
       h('li',null,h('p',null,'Press Deploy, then New deployment. Press the gear next to Select type and choose Web app. Set Execute as to Me and Who has access to Anyone. Press Deploy.')),
       h('li',null,h('p',null,'Google asks for permission. Press Authorize access and choose your account. Google warns that it has not checked the app, because you made it yourself: press Advanced, then Go to the project, and allow it.')),
       h('li',null,h('label',{htmlFor:'l-url'},'Copy the Web app URL and paste it here.'),url)),
-    h('p',{className:'soft'},'\u201cAnyone\u201d is needed because the phone does not sign in to Google. Without the key in the script nobody gets an answer, and the files are encrypted. Google asks about your whole Drive because it has no smaller permission; the script only uses this folder.'),
-    err, h('div',{className:'row'}, h('button',{onclick:()=>{ d.close(); d.replaceChildren(); }},'Cancel'), go));
+    h('p',{className:'soft'},'\u201cAnyone\u201d is needed because the phone does not sign in to Google. Without the key in the script nobody gets an answer, and the files are encrypted. Google asks about your whole Drive because it has no smaller permission; the script opens only vault files and can list your folders\u2019 names, so that you can choose one.'),
+    err, h('div',{className:'row'}, h('button',{onclick:()=>{ d.close(); d.replaceChildren(); }},'Cancel'), go)].filter(Boolean));
   if (!d.open) d.showModal();
 }
-function phoneSettings(){
+/* place: {id, name, salt}. Without a vault in it (no salt), this one is put there. */
+async function useFolder(l, place){
+  const next = { link: goodLink({ url: l.url, key: l.key, dir: place.id, name: place.name }) };
+  if (!next.link) throw Error('This folder cannot be used.');
+  if (place.salt) { driveReset(); await setLink(next); }
+  else {
+    await chain; const data = withLink(next);
+    await askDrive(next.link, { start: await seal(S.key, data) });
+    driveReset(); await change(merge(S.data, data)); if (canon(S.data) === canon(data)) { S.dirty = S.fresh = false; keep(); }
+  }
+  const d = $('dlg'); if (d.open) d.close(); d.replaceChildren(); settings(); toast(`Connected to ${place.name}`);
+}
+/* The folders of the person's Drive, as the script lists them. On a computer only those that have this vault. */
+function chooseFolder(l, known = []){
+  const d = $('dlg'), err = h('p',{className:'error',role:'alert'}), box = h('div'), use = h('button',{className:'primary',disabled:true},'Use this folder'); let at = null;
+  const run = fn => async () => { err.textContent = ''; box.inert = use.disabled = true; try { await fn(); } catch (e) { err.textContent = fail(e); } box.inert = false; use.disabled = !at; };
+  const row = (name, fn) => h('button',{onclick:run(fn)}, name);
+  const show = async id => {
+    const r = await askDrive(l, { list: id }, 'folders'); at = { ...r.folder, salt: r.salt };
+    box.replaceChildren(h('div',{className:'path'},at.name), h('div',{className:'pick'}, r.up && row('\u2039 Back', () => show(r.up)),
+      r.folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })).map(f => row(f.name, () => show(f.id))),
+      !r.folders.length && h('p',{className:'soft'},'No folders in here.')),
+      h('p',{className:'soft'}, !at.salt ? 'Your vault will be saved in this folder.' : at.salt === S.key.salt ? 'Your vault is in this folder.' : 'This folder has a vault with another master password.'));
+  };
+  use.onclick = run(async () => { if (at.salt && at.salt !== S.key.salt && !S.past.includes(at.salt)) throw Error('Another vault is in this folder. Choose another folder, or open that vault first: Settings, Get the latest file.'); await useFolder(l, at); });
+  d.replaceChildren(h('h2',null,S.api ? 'Which folder is it?' : 'Choose your Drive folder'),
+    h('p',{className:'soft'},S.api ? 'This vault is in more than one folder of your Google Drive. Choose the one you use.' : 'If you also use a computer, choose the folder that your vault is in there.'),
+    known.length ? h('div',{className:'pick'}, known.map(p => row(`${p.name} (your vault is here)`, () => useFolder(l, p)))) : '', box, err,
+    h('div',{className:'row'}, h('button',{onclick:()=>{ d.close(); d.replaceChildren(); }},'Cancel'), !S.api && use));
+  if (!d.open) d.showModal();
+  if (!S.api) { box.replaceChildren(h('p',{className:'soft'},'Loading your folders')); run(() => show(''))(); }
+}
+const turnOff = () => h('button',{className:'danger',onclick:()=>{ $('dlg').close(); ask('Turn off saving by itself?','Your phone then saves by hand again. Also delete the script at script.google.com, under My Projects.','Turn off',async()=>{ try { await setLink({ link: null }); toast('Turned off'); } catch (e) { toast(fail(e)); } }); }},'Turn off');
+function driveSettings(){   // on the phone
+  const l = link(), d = $('dlg'), left = 'justify-content:flex-start', latest = h('button',{onclick:async()=>{ d.close(); await wipe(); gateOpen(); }},'Get the latest file');
+  if (l) return [h('h2',{style:'margin-top:22px'},'Google Drive'), h('p',{className:'soft'}, D.problem || `Saves by itself${l.name ? ` in \u201c${l.name}\u201d` : ''}.${D.at ? ` Last checked at ${new Date(D.at).toLocaleTimeString([], {timeStyle:'short'})}.` : ''}`),
+    h('div',{className:'row',style:left}, h('button',{onclick:()=>{ d.close(); driveNow(); }},'Check now'), h('button',{onclick:()=>chooseFolder(link())},'Change folder'), D.problem && h('button',{onclick:connectPhone},'Set up again'), turnOff())];
+  return [h('h2',{style:'margin-top:22px'},'Google Drive'),
+    h('p',{className:'soft'}, canShare() ? 'Save whenever you like, and choose the folder on your phone\u2019s save screen.' : 'Save whenever you like. The file is downloaded, and you move it to your vault folder.'),
+    h('div',{className:'row',style:left}, h('button',{onclick:()=>{ d.close(); saveByHand(); }},'Save to Drive'), latest),
+    h('p',{className:'soft',style:'margin-top:16px'},'Or choose your Drive folder once, and this phone saves there by itself.'),
+    h('div',{className:'row',style:left}, h('button',{onclick:connectPhone},'Connect Google Drive'))];
+}
+function phoneSettings(){   // on a computer
   const on = link();
   return [h('h2',{style:'margin-top:22px'},'Your phone'),
-    h('p',{className:'soft'}, on ? 'Connected. Your phone saves to Google Drive by itself. A phone that does not yet needs to choose passwords.vault once more.' : 'Your phone can save to Google Drive by itself, without choosing a folder each time.'),
+    h('p',{className:'soft'}, on ? 'Connected. Your phone saves to Google Drive by itself. A phone that does not yet needs to choose passwords.vault once more.' : 'Your phone can save to Google Drive by itself, without choosing a folder each time. You can set that up here or on the phone.'),
     h('div',{className:'row',style:'justify-content:flex-start'}, h('button',{onclick:connectPhone}, on ? 'Set up again' : 'Connect your phone'),
-      on ? h('button',{className:'danger',onclick:()=>{ $('dlg').close(); ask('Turn off saving by itself?','Your phone then saves by hand again. Also delete the script at script.google.com, under My Projects.','Turn off',async()=>{ try { await setLink({ link: null }); toast('Turned off'); } catch (e) { toast(fail(e)); } }); }},'Turn off') : '')];
+      on ? turnOff() : '')];
 }
 
 /* ============================================================ vault folder in a PC browser
@@ -638,16 +762,51 @@ function gateMissing(folder, why){
     h('button',{className:'quiet',onclick:async()=>{ const r = await S.api.set_folder(null); if (r.ok) start(); }},'Choose another folder'));
 }
 function gateOpen(msg){
-  const file = h('input',{type:'file',hidden:true});
-  file.onchange = async () => { if (!file.files[0]) return; try {
-      const d = parseDoc(await file.files[0].text());
-      if (S.dirty) { const mine = S.pending || S.doc; if (d.salt !== mine.salt) throw Error('This device has changes made with a different master password. Go back and save them to Drive first.'); S.pending = mine; }
-      S.doc = d; gateUnlock(); } catch (e) { gateOpen(fail(e)); } };
+  const file = h('input',{type:'file',multiple:true,hidden:true});
+  file.onchange = async () => { if (!file.files.length) return; try {
+      const got = await Promise.all([...file.files].map(async f => { const text = await f.text(); try { return { name: f.name, doc: parseDoc(text) }; } catch (e) { throw Error(`${f.name}: ${fail(e)}`); } }));
+      if (!S.chosen) S.mine = S.doc;   // what this device had; it is joined with the files after unlocking
+      S.chosen = got; S.doc = [...got.map(x => x.doc), ...(S.mine ? [S.mine] : [])].sort((a, b) => String(b.saved || '').localeCompare(String(a.saved || '')))[0];
+      gateUnlock(); } catch (e) { gateOpen(fail(e)); } };
+  const back = () => { if (S.mine) { S.doc = S.mine; S.mine = S.chosen = null; } gateUnlock(); };
   // iPhone keeps a Home Screen app's data apart from Safari's, so add it first
   const tip = S.web && navigator.standalone === false && !S.doc;
-  gate(h('h1',null,'Open your vault'), tip && h('p',{className:'path',style:'font-family:inherit'},'First add this page to your Home Screen: tap Share, then Add to Home Screen. Open Vault from there and carry on in it.'), h('p',{className:'soft'},'Choose passwords.vault from your Password Vault folder in Drive.'),
-    h('button',{className:'primary',onclick:()=>file.click()},'Choose file'), file, S.doc && h('button',{className:'quiet',onclick:()=>gateUnlock()},'Back'), !S.doc && h('button',{className:'quiet',onclick:()=>canFolder() ? gateNewFolder() : gateCreate()},'Create a new vault'),
+  gate(h('h1',null,S.doc ? 'Get the latest file' : 'Open your vault'), tip && h('p',{className:'path',style:'font-family:inherit'},'First add this page to your Home Screen: tap Share, then Add to Home Screen. Open Vault from there and carry on in it.'),
+    h('p',{className:'soft'},'Choose passwords.vault from your folder in Drive. If there are vault-changes files beside it, choose them as well.'), S.doc && h('p',{className:'soft'},'They are added to what is on this device. Nothing here is replaced.'),
+    h('button',{className:'primary',onclick:()=>file.click()},'Choose file'), file, S.doc && h('button',{className:'quiet',onclick:back},'Back'), !S.doc && h('button',{className:'quiet',onclick:()=>canFolder() ? gateNewFolder() : gateCreate()},'Create a new vault'),
     canFolder() && !S.dirty && h('button',{className:'quiet',onclick:gateWebFolder},'Choose the folder instead'), h('p',{className:'error',role:'alert'},msg||''));
+}
+/* Joins the chosen files and this device's own copy. Each one that the password typed
+   does not open is asked for; leaving it out is the person's choice. */
+async function joinFiles(key, data, pw){
+  const first = S.doc, queue = [...S.chosen, ...(S.mine ? [{ doc: S.mine, mine: true }] : [])], keys = [key]; let all = data, best = key, inDrive = null, salts = [];
+  for (const x of queue) {
+    let got = x.doc === first ? { key, data } : null;
+    for (const k of keys) if (!got && sameKey(k, x.doc)) try { got = { key: k, data: await unseal(k, x.doc) }; } catch {}
+    if (!got) try { const k = await deriveKey(pw, x.doc.salt, x.doc.iterations); got = { key: k, data: await unseal(k, x.doc) }; } catch {}
+    if (!got) got = await gateOther(x);
+    if (!got) continue;
+    if (!keys.includes(got.key)) keys.push(got.key);
+    all = merge(all, got.data); best = pickKey(all, best, got.key);
+    if (!x.mine) { inDrive = inDrive ? merge(inDrive, got.data) : got.data; salts.push(x.doc.salt); }
+  }
+  for (const k of keys) best = pickKey(all, best, k);
+  const doc = parseDoc(await seal(best, all));
+  if (inDrive) { S.dirty = canon(all) !== canon(inDrive) || !salts.includes(best.salt); S.fresh = false; }
+  S.key = best; S.data = all; S.doc = doc; S.mine = S.chosen = null; retire(keys.map(k => k.salt), best); keep();
+}
+function gateOther(x){
+  return new Promise(done => {
+    const a = pwInput('x1','current-password'), err = h('p',{className:'error',role:'alert'}), btn = h('button',{className:'primary'},'Add its logins');
+    const go = async () => { if (!a.value || btn.disabled) return; btn.disabled = true; err.textContent = '';
+      try { const key = await deriveKey(a.value, x.doc.salt, x.doc.iterations); done({ key, data: await unseal(key, x.doc) }); } catch { err.textContent = 'That master password is not right.'; btn.disabled = false; a.select(); } };
+    const skip = () => x.mine && S.dirty ? ask('Leave out the changes on this device?', 'They have not been saved to Drive and will be lost.', 'Leave out', () => done(null)) : done(null);
+    btn.onclick = go; onEnter(a, go);
+    gate(h('h1',null,x.mine ? 'This device has another master password' : 'This file has another master password'), !x.mine && h('div',{className:'path'},x.name),
+      h('p',{className:'soft'},x.mine ? 'The vault that was on this device uses a different master password than the file. Type the one for this device to keep its logins.' : 'Type the master password it was made with to add its logins.'),
+      x.mine && !S.dirty && h('p',{className:'soft'},'Nothing on this device was waiting to be saved.'),
+      h('div',{className:'field'},h('label',{htmlFor:'x1'},x.mine ? 'Master password of this device' : 'Master password of this file'),a), btn, err, h('button',{className:'quiet',onclick:skip},'Leave it out'));
+  });
 }
 function newPasswordProblem(a, b){
   if (a.length < 12) return 'Use at least 12 characters. Four random words work well.';
@@ -681,9 +840,9 @@ function gateUnlock(note){
       let data; try { data = await unseal(key, doc); } catch { throw Error('That master password is not right.'); }
       S.key = key; S.data = data; S.hash = S.mainCanon = null; let warn = '';
       if (S.api) await sync().catch(e => warn = fail(e));
-      else if (S.pending) { S.data = merge(data, await unseal(key, S.pending)); S.pending = null; await sync(); }
+      else if (S.chosen) { S.key = S.data = null; await joinFiles(key, data, a.value); }
       else keep();
-      openVault(); if (warn) toast(warn); else if (S.skipped) toast(`Could not read ${S.skipped}. It uses a different master password.`);
+      openVault(); if (warn) toast(warn); else if (S.odd.length) askOdd(); else if (S.skipped) toast(`Could not read ${S.skipped}. The file is damaged or not complete.`);
     } catch (e) { err.textContent = fail(e); btn.disabled = false; btn.textContent = 'Unlock'; a.select(); }
   };
   btn.onclick = go; onEnter(a, go);
@@ -691,11 +850,11 @@ function gateUnlock(note){
   gate(h('h1',null,'Unlock your vault'), h('p',{className:'soft'}, note || (when && !isNaN(when) ? `Last saved ${when.toLocaleString([], {dateStyle:'medium',timeStyle:'short'})}` : '')),
     h('div',{className:'field'},h('label',{htmlFor:'m1'},'Master password'),a), btn, err,
     S.api && S.api.web && h('button',{className:'quiet',onclick:otherFolder(err)},'Choose another folder'),
-    !S.api && h('button',{className:'quiet',onclick:()=>gateOpen()},'Get the latest vault file'),
+    !S.api && h('button',{className:'quiet',onclick:()=>gateOpen()},'Get the latest file'),
     !S.api && S.dirty && h('button',{className:'quiet',onclick:saveToDrive},'Save changes to Drive'), forgetBtn());
 }
 async function wipe(){
-  await chain; driveReset(); S.key = S.data = null; S.sel = null; S.edit = false; $('list').replaceChildren(); $('detail').replaceChildren(); $('search').value = ''; if ($('dlg').open) $('dlg').close(); $('dlg').replaceChildren();
+  await chain; driveReset(); S.key = S.data = null; S.odd = []; S.later = []; S.sel = null; S.edit = false; $('list').replaceChildren(); $('detail').replaceChildren(); $('search').value = ''; if ($('dlg').open) $('dlg').close(); $('dlg').replaceChildren();
 }
 async function lock(note){ await wipe(); if (S.api) await start(); else gateUnlock(note); }
 /* Website only: remove everything this browser remembers. Drive is not touched. */
@@ -710,7 +869,7 @@ function askForget(){
 }
 async function forget(){
   await wipe();
-  S.api = S.doc = S.pending = S.hash = S.mainCanon = null; S.dirty = S.fresh = S.kept = false; S.folder = S.skipped = S.place = '';
+  S.api = S.doc = S.mine = S.chosen = S.hash = S.mainCanon = null; S.dirty = S.fresh = S.kept = false; S.folder = S.skipped = S.place = ''; S.past = [];
   try { localStorage.removeItem('pwvault-place'); localStorage.removeItem('pwvault'); } catch {}
   await folderMemory.forget();
   let left = await folderMemory.get(); try { left = left || localStorage.getItem('pwvault'); } catch {}
@@ -823,14 +982,14 @@ function explainSave(){
   d.replaceChildren(h('h2',null,'Choose your Drive folder'),
     h('p',{className:'soft'},'Your phone opens its own save screen next. There:'),
     h('ol',{className:'steps'}, h('li',null,h('p',null,/Android/.test(navigator.userAgent) ? 'Tap Drive.' : 'Tap Save to Files.')), h('li',null,h('p',null,/Android/.test(navigator.userAgent) ? 'Choose the folder that holds your vault.' : 'Tap Google Drive, then the folder that holds your vault.')), h('li',null,h('p',null,'Tap Save.'))),
-    h('p',{className:'soft'},'To save without choosing a folder each time, open Settings here and see Save by itself.'),
+    h('p',{className:'soft'},'To save without choosing a folder each time, choose Connect Google Drive in Settings.'),
     h('div',{className:'row'}, h('button',{onclick:()=>d.close()},'Cancel'), h('button',{className:'primary',onclick:go},'Continue')));
   if (!d.open) d.showModal();
 }
 async function saveFile(){
   const d = new Date(), p = n => String(n).padStart(2,'0');
   const first = S.fresh, name = first ? 'passwords.vault' : `vault-changes-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.vault.txt`;
-  const file = new File([JSON.stringify(S.pending || S.doc)], name, {type: first ? 'application/octet-stream' : 'text/plain'});
+  const file = new File([JSON.stringify(S.mine || S.doc)], name, {type: first ? 'application/octet-stream' : 'text/plain'});
   let how = 'shared';
   try {
     if (canShare() && navigator.canShare({files:[file]})) await navigator.share({files:[file]});
@@ -842,8 +1001,8 @@ async function saveFile(){
   const dl = $('dlg');
   dl.replaceChildren(h('h2',null,'Is the file in your vault folder?'),
     h('p',{className:'soft'}, (how === 'shared' ? `${name} belongs in the Google Drive folder that holds your vault.` : `${name} was downloaded. Move it to the Google Drive folder that holds your vault.`) + (first ? ' Your other devices open it from there.' : '')),
-    !first && h('p',{className:'soft'},'Your changes are added the next time the vault is opened on a computer.'),
-    h('div',{className:'row'}, h('button',{onclick:()=>dl.close()},'Not yet'), h('button',{className:'primary',onclick:()=>{ S.dirty = S.fresh = false; if (S.pending) S.pending = null; else keep(); dl.close(); S.key ? renderBanner() : gateUnlock(); }},'Yes, it is there')));
+    !first && h('p',{className:'soft'},'It holds your whole vault, so any device can open it. If you use a computer, it is added there by itself.'),
+    h('div',{className:'row'}, h('button',{onclick:()=>dl.close()},'Not yet'), h('button',{className:'primary',onclick:()=>{ S.dirty = S.fresh = false; if (!S.chosen) keep(); dl.close(); S.key ? renderBanner() : gateUnlock(); }},'Yes, it is there')));
   dl.showModal();
 }
 function settings(){
@@ -854,19 +1013,18 @@ function settings(){
     try {
       await sync(); await unseal(await deriveKey(cur.value, S.key.salt, S.key.iter), S.doc).catch(() => { throw Error('The current password is not right.'); });
       const next = await deriveKey(a.value, b64(rnd(16)), ITER);
-      const job = chain.then(async () => { const c = canon(S.data), text = await seal(next, S.data), r = await S.api.save(text, S.hash, []); if (!r.ok) throw Error(r.error || 'The vault just changed. Try again.'); S.key = next; S.hash = r.hash; S.mainCanon = c; S.doc = parseDoc(text); });
-      chain = job.catch(()=>{}); await job; d.close(); d.replaceChildren(); toast('Master password changed');
+      const job = chain.then(async () => { const data = newMaster(S.data, next), text = await seal(next, data);
+        if (S.api) { const r = await S.api.save(text, S.hash, []); if (!r.ok) throw Error(r.error || 'The vault just changed. Try again.'); S.hash = r.hash; S.mainCanon = canon(data); }
+        else { retire([S.key.salt], next); S.dirty = true; D.remote = null; D.stamp = ''; }
+        S.data = data; S.key = next; S.doc = parseDoc(text); if (!S.api) { keep(); driveSoon(0); } });
+      chain = job.catch(()=>{}); await job; d.close(); d.replaceChildren(); renderBanner(); toast(S.api || link() ? 'Master password changed' : 'Master password changed. Tap the red cloud to save it to Drive.');
     } catch (e) { err.textContent = fail(e); btn.disabled = false; }
   };
   d.replaceChildren(h('h2',null,'Settings'),
-    ...(S.api ? [h('label',null,'Vault folder'), h('div',{className:'path'},S.folder), !S.api.web && h('button',{onclick:()=>S.api.show_folder()},'Show folder'),
-      h('h2',{style:'margin-top:22px'},'Change master password'), h('p',{className:'soft'},'First save any changes from your other devices to Drive.'),
-      h('div',{className:'field'},h('label',{htmlFor:'c0'},'Current password'),cur), h('div',{className:'field'},h('label',{htmlFor:'c1'},'New password'),a), h('div',{className:'field'},h('label',{htmlFor:'c2'},'Type it again'),b), err, h('div',{className:'row'},btn), ...phoneSettings()]
-      : link() ? [h('label',null,'Google Drive'), h('p',{className:'soft'}, D.problem ? D.problem : D.at ? `Saves by itself. Last checked at ${new Date(D.at).toLocaleTimeString([], {timeStyle:'short'})}.` : 'Saves by itself.'), h('button',{onclick:()=>{ d.close(); driveNow(); }},'Check now'),
-        h('h2',{style:'margin-top:22px'},'Master password'), h('p',{className:'soft'},'To change it, use the app on your computer.')]
-      : [h('h2',{style:'margin-top:22px'},'Save by itself'), h('p',{className:'soft'},'Set this up once on your computer: open your vault there, then Settings, Connect your phone. Afterwards, lock Vault on this phone, tap Get the latest vault file and choose passwords.vault.'),
-        h('h2',{style:'margin-top:22px'},'Save by hand'), h('p',{className:'soft'},'Until then, tap the red cloud after a change. You choose the Drive folder on your phone\u2019s save screen.'),
-        h('h2',{style:'margin-top:22px'},'Master password'), h('p',{className:'soft'},'To change it, use the app on your computer.')]).filter(Boolean),
+    ...(S.api ? [h('label',null,'Vault folder'), h('div',{className:'path'},S.folder), !S.api.web && h('button',{onclick:()=>S.api.show_folder()},'Show folder')] : driveSettings()).filter(Boolean),
+    h('h2',{style:'margin-top:22px'},'Change master password'), h('p',{className:'soft'}, S.api ? 'First save any changes from your other devices to Drive.' : 'Your other devices ask for the new one when this change reaches them. Files saved earlier keep the old one.'),
+    h('div',{className:'field'},h('label',{htmlFor:'c0'},'Current password'),cur), h('div',{className:'field'},h('label',{htmlFor:'c1'},'New password'),a), h('div',{className:'field'},h('label',{htmlFor:'c2'},'Type it again'),b), err, h('div',{className:'row'},btn),
+    ...(S.api ? phoneSettings() : []),
     ...(S.web ? [h('h2',{style:'margin-top:22px'},'This device'), h('p',{className:'soft'},'Use this on a shared computer, or before giving a device away.'), h('p',null,forgetBtn())] : []),
     h('div',{className:'row'}, h('button',{onclick:()=>{ d.close(); d.replaceChildren(); }},'Close')));
   if (!d.open) d.showModal();
@@ -894,7 +1052,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden || S.
 addEventListener('online', () => driveLook(0));
 
 /* pick up changes from the phone or another computer */
-const refresh = async () => { if (!S.api || !S.key || S.edit || $('dlg').open) return; const c = canon(S.data); try { await sync(); if (S.key && !S.edit && canon(S.data) !== c) render(); } catch {} };
+const refresh = async () => { if (!S.api || !S.key || S.edit || $('dlg').open) return; const c = canon(S.data); try { await sync(); if (S.key && !S.edit && canon(S.data) !== c) render(); askOdd(); } catch {} };
 addEventListener('focus', refresh); setInterval(refresh, 60000);
 
 /* start: the phone page carries the encrypted vault; the PC app adds a bridge */
