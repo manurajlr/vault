@@ -813,24 +813,19 @@ async function copy(text, label, secret){
     toast(`Copied ${label}` + (S.api && !S.api.web && secret ? '. It clears in 30 seconds.' : ''));
   } catch (e) { toast(fail(e)); }
 }
-/* Safari cannot open a folder by its name. The name is kept so that every save
-   can say where the file belongs; the person picks the folder on the save screen. */
+/* A phone's browser gives a page no way to open or choose a folder. The phone's own
+   save screen does, so every save by hand goes there. S.place: that was explained once. */
 function saveToDrive(){ link() ? driveNow() : saveByHand(); }
-function saveByHand(){ S.place ? saveFile() : askPlace(saveFile, 'Continue'); }
-function askPlace(then, yes){
-  const d = $('dlg'), i = h('input',{type:'text',id:'place',value:S.place,maxLength:80,autocomplete:'off',autocapitalize:'none',spellcheck:false}), err = h('p',{className:'error',role:'alert'});
-  const go = () => {
-    const v = i.value.trim(); if (!v) { err.textContent = 'Type the name of your vault folder.'; i.focus(); return; }
-    S.place = v; if (S.web) try { localStorage.setItem('pwvault-place', v); } catch {}
-    d.close(); then();
-  };
-  onEnter(i, go);
-  d.replaceChildren(h('h2',null,'Which Drive folder holds your vault?'),
-    h('p',{className:'soft'},'Type its name in Google Drive. If you have no vault folder yet, make one in the Google Drive app first.'),
-    h('div',{className:'field'},h('label',{htmlFor:'place'},'Folder name'),i),
-    h('p',{className:'soft'},'This browser cannot save there by itself. You pick the folder when you save, and this name reminds you which one.'), err,
-    h('div',{className:'row'}, h('button',{onclick:()=>d.close()},'Cancel'), h('button',{className:'primary',onclick:go},yes)));
-  if (!d.open) d.showModal(); i.focus();
+const canShare = () => !!navigator.canShare && matchMedia('(pointer:coarse)').matches;
+function saveByHand(){ S.place || !canShare() ? saveFile() : explainSave(); }
+function explainSave(){
+  const d = $('dlg'), go = () => { S.place = 'shown'; if (S.web) try { localStorage.setItem('pwvault-place', S.place); } catch {} d.close(); saveFile(); };
+  d.replaceChildren(h('h2',null,'Choose your Drive folder'),
+    h('p',{className:'soft'},'Your phone opens its own save screen next. There:'),
+    h('ol',{className:'steps'}, h('li',null,h('p',null,/Android/.test(navigator.userAgent) ? 'Tap Drive.' : 'Tap Save to Files.')), h('li',null,h('p',null,/Android/.test(navigator.userAgent) ? 'Choose the folder that holds your vault.' : 'Tap Google Drive, then the folder that holds your vault.')), h('li',null,h('p',null,'Tap Save.'))),
+    h('p',{className:'soft'},'To save without choosing a folder each time, open Settings here and see Save by itself.'),
+    h('div',{className:'row'}, h('button',{onclick:()=>d.close()},'Cancel'), h('button',{className:'primary',onclick:go},'Continue')));
+  if (!d.open) d.showModal();
 }
 async function saveFile(){
   const d = new Date(), p = n => String(n).padStart(2,'0');
@@ -838,15 +833,15 @@ async function saveFile(){
   const file = new File([JSON.stringify(S.pending || S.doc)], name, {type: first ? 'application/octet-stream' : 'text/plain'});
   let how = 'shared';
   try {
-    if (navigator.canShare && navigator.canShare({files:[file]}) && matchMedia('(pointer:coarse)').matches) await navigator.share({files:[file]});
+    if (canShare() && navigator.canShare({files:[file]})) await navigator.share({files:[file]});
     else throw 0;
   } catch (e) {
     if (e && e.name === 'AbortError') return;
     how = 'downloaded'; const a = h('a',{href:URL.createObjectURL(file),download:name}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
   }
   const dl = $('dlg');
-  dl.replaceChildren(h('h2',null,`Is the file in \u201c${S.place}\u201d?`),
-    h('p',{className:'soft'}, (how === 'shared' ? `${name} belongs in \u201c${S.place}\u201d in Google Drive.` : `${name} was downloaded. Move it to \u201c${S.place}\u201d in Google Drive.`) + (first ? ' Your other devices open it from there.' : '')),
+  dl.replaceChildren(h('h2',null,'Is the file in your vault folder?'),
+    h('p',{className:'soft'}, (how === 'shared' ? `${name} belongs in the Google Drive folder that holds your vault.` : `${name} was downloaded. Move it to the Google Drive folder that holds your vault.`) + (first ? ' Your other devices open it from there.' : '')),
     !first && h('p',{className:'soft'},'Your changes are added the next time the vault is opened on a computer.'),
     h('div',{className:'row'}, h('button',{onclick:()=>dl.close()},'Not yet'), h('button',{className:'primary',onclick:()=>{ S.dirty = S.fresh = false; if (S.pending) S.pending = null; else keep(); dl.close(); S.key ? renderBanner() : gateUnlock(); }},'Yes, it is there')));
   dl.showModal();
@@ -869,7 +864,8 @@ function settings(){
       h('div',{className:'field'},h('label',{htmlFor:'c0'},'Current password'),cur), h('div',{className:'field'},h('label',{htmlFor:'c1'},'New password'),a), h('div',{className:'field'},h('label',{htmlFor:'c2'},'Type it again'),b), err, h('div',{className:'row'},btn), ...phoneSettings()]
       : link() ? [h('label',null,'Google Drive'), h('p',{className:'soft'}, D.problem ? D.problem : D.at ? `Saves by itself. Last checked at ${new Date(D.at).toLocaleTimeString([], {timeStyle:'short'})}.` : 'Saves by itself.'), h('button',{onclick:()=>{ d.close(); driveNow(); }},'Check now'),
         h('h2',{style:'margin-top:22px'},'Master password'), h('p',{className:'soft'},'To change it, use the app on your computer.')]
-      : [h('p',{className:'soft'},'This phone can save to Drive by itself. Set it up once on your computer: Settings, Connect your phone.'), h('label',null,'Drive folder'), h('div',{className:'path'},S.place || 'Not set yet'), h('button',{onclick:()=>askPlace(()=>toast('Drive folder saved'),'Save')}, S.place ? 'Change folder' : 'Set folder'),
+      : [h('h2',{style:'margin-top:22px'},'Save by itself'), h('p',{className:'soft'},'Set this up once on your computer: open your vault there, then Settings, Connect your phone. Afterwards, lock Vault on this phone, tap Get the latest vault file and choose passwords.vault.'),
+        h('h2',{style:'margin-top:22px'},'Save by hand'), h('p',{className:'soft'},'Until then, tap the red cloud after a change. You choose the Drive folder on your phone\u2019s save screen.'),
         h('h2',{style:'margin-top:22px'},'Master password'), h('p',{className:'soft'},'To change it, use the app on your computer.')]).filter(Boolean),
     ...(S.web ? [h('h2',{style:'margin-top:22px'},'This device'), h('p',{className:'soft'},'Use this on a shared computer, or before giving a device away.'), h('p',null,forgetBtn())] : []),
     h('div',{className:'row'}, h('button',{onclick:()=>{ d.close(); d.replaceChildren(); }},'Close')));
