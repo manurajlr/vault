@@ -13,16 +13,17 @@
 <style>
 :root{
   --bg:#eef1ef; --panel:#fff; --ink:#17211d; --soft:#5a6862; --line:#d5dcd8;
-  --accent:#0f5f4a; --on-accent:#fff; --tint:#e0ece7; --danger:#a5291b; --warn:#fbeecb; --warn-ink:#5c4300;
+  --accent:#0f5f4a; --on-accent:#fff; --tint:#e0ece7; --danger:#a5291b; --ok:#1c7d4a; --warn:#fbeecb; --warn-ink:#5c4300;
   --digit:#1d56b0; --symbol:#b0431d;
   --mono:"Cascadia Mono",Consolas,ui-monospace,"Roboto Mono",monospace;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#111714; --panel:#1a221e; --ink:#e6ece9; --soft:#9baaa3; --line:#303b36;
-  --accent:#6cc7a9; --on-accent:#0b1f18; --tint:#22332c; --danger:#f08b7e; --warn:#3d3214; --warn-ink:#f3dc9d;
+  --accent:#6cc7a9; --on-accent:#0b1f18; --tint:#22332c; --danger:#f08b7e; --ok:#5ccb92; --warn:#3d3214; --warn-ink:#f3dc9d;
   --digit:#8db8ff; --symbol:#ffab85; color-scheme:dark;
-}}
+}
+#cloud svg{stroke:#111714!important}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
@@ -56,7 +57,12 @@ textarea{min-height:92px;resize:vertical}
 /* vault */
 #vault{height:100%;display:flex;flex-direction:column}
 header{display:flex;align-items:center;gap:6px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line)}
-header h1{font-size:17px;flex:1;min-width:0}
+header h1{font-size:17px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cloud{padding:0 6px;min-width:46px;display:grid;place-items:center;color:var(--ok)}
+#cloud.red{color:var(--danger)}
+#cloud svg{width:34px;height:26px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#cloud .c{fill:currentColor;stroke:none}
+#cloud.red .ok,#cloud:not(.red) .up{display:none}
 #banner{background:var(--warn);color:var(--warn-ink);padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
 #banner button{flex:none}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(260px,340px) 1fr}
@@ -98,6 +104,7 @@ dialog .row{justify-content:flex-end}
   #side{border-right:0}
   #vault:not(.open) #detail,#vault.open #side{display:none}
   #vault.open #back{display:inline-block}
+  #vault.open header h1{visibility:hidden}
 }
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
@@ -109,6 +116,7 @@ dialog .row{justify-content:flex-end}
   <header>
     <button class="quiet" id="back">Back</button>
     <h1>Password Vault</h1>
+    <button class="quiet" id="cloud" hidden><svg viewBox="0 0 32 24" aria-hidden="true"><path class="c" d="M25.5 21.5H8a6.5 6.5 0 0 1-1-12.9A9 9 0 0 1 24.3 9a6.3 6.3 0 0 1 1.2 12.5z"/><path class="up" d="M16 18V10.5M12.5 13.5 16 10l3.5 3.5"/><path class="ok" d="m12 14.3 3 3 5.5-5.8"/></svg></button>
     <button class="quiet" id="settings">Settings</button>
     <button class="quiet" id="lock">Lock</button>
   </header>
@@ -255,12 +263,12 @@ function makePassword(len, symbols){
 }
 
 /* ============================================================ state */
-const S = { api:null, doc:null, key:null, data:null, hash:null, mainCanon:null, sel:null, edit:false, dirty:false, touched:Date.now(), folder:'', skipped:'', pending:null, fresh:false, web:/^https?:$/.test(location.protocol), kept:false };
+const S = { api:null, doc:null, key:null, data:null, hash:null, mainCanon:null, sel:null, edit:false, dirty:false, touched:Date.now(), folder:'', skipped:'', pending:null, fresh:false, web:/^https?:$/.test(location.protocol), kept:false, place:'' };
 const LOCK_MS = 5 * 60000;
 /* On its own web address the page keeps the encrypted vault on this device, so
    the file is only chosen again to fetch changes made on the computer.     */
 function keep(){ if (!S.web || S.api || !S.doc) return; try { localStorage.setItem('pwvault', JSON.stringify({doc:S.doc, dirty:S.dirty, fresh:S.fresh})); S.kept = true; } catch { S.kept = false; } }
-function recall(){ if (!S.web) return; try { const k = JSON.parse(localStorage.getItem('pwvault')); if (k) { S.doc = parseDoc(JSON.stringify(k.doc)); S.dirty = !!k.dirty; S.fresh = !!k.fresh; S.kept = true; } } catch {} }
+function recall(){ if (!S.web) return; try { S.place = localStorage.getItem('pwvault-place') || ''; } catch {} try { const k = JSON.parse(localStorage.getItem('pwvault')); if (k) { S.doc = parseDoc(JSON.stringify(k.doc)); S.dirty = !!k.dirty; S.fresh = !!k.fresh; S.kept = true; } } catch {} }
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids){
   const el = document.createElement(tag);
@@ -463,7 +471,7 @@ function gateUnlock(note){
     h('div',{className:'field'},h('label',{htmlFor:'m1'},'Master password'),a), btn, err,
     S.api && S.api.web && h('button',{className:'quiet',onclick:otherFolder(err)},'Choose another folder'),
     !S.api && h('button',{className:'quiet',onclick:()=>gateOpen()},'Get the latest vault file'),
-    !S.api && S.dirty && h('button',{className:'quiet',onclick:saveFile},'Save changes to Drive'), forgetBtn());
+    !S.api && S.dirty && h('button',{className:'quiet',onclick:saveToDrive},'Save changes to Drive'), forgetBtn());
 }
 async function wipe(){
   await chain; S.key = S.data = null; S.sel = null; S.edit = false; $('list').replaceChildren(); $('detail').replaceChildren(); $('search').value = ''; if ($('dlg').open) $('dlg').close(); $('dlg').replaceChildren();
@@ -481,8 +489,8 @@ function askForget(){
 }
 async function forget(){
   await wipe();
-  S.api = S.doc = S.pending = S.hash = S.mainCanon = null; S.dirty = S.fresh = S.kept = false; S.folder = S.skipped = '';
-  try { localStorage.removeItem('pwvault'); } catch {}
+  S.api = S.doc = S.pending = S.hash = S.mainCanon = null; S.dirty = S.fresh = S.kept = false; S.folder = S.skipped = S.place = '';
+  try { localStorage.removeItem('pwvault-place'); localStorage.removeItem('pwvault'); } catch {}
   await folderMemory.forget();
   let left = await folderMemory.get(); try { left = left || localStorage.getItem('pwvault'); } catch {}
   await start(); toast(left ? 'This browser would not clear everything. Clear this website\'s data in the browser settings.' : 'This device has forgotten your vault');
@@ -496,9 +504,14 @@ const live = () => S.data.entries.filter(e => !e.deleted).sort((a,b) => a.title.
 function openVault(){ $('gate').hidden = true; $('gate').replaceChildren(); $('vault').hidden = false; S.touched = Date.now(); S.sel = null; S.edit = false; $('vault').classList.remove('open'); render(); }
 function render(){ renderList(); renderDetail(); renderBanner(); }
 function renderBanner(){
-  const show = !S.api && S.dirty; $('banner').hidden = !show; if (!show) return;
+  // The cloud: red while this device has changes that are not in Drive, else green.
+  const red = !S.api && S.dirty, c = $('cloud'), label = red ? 'Changes waiting. Save to Drive' : 'No changes waiting to be saved';
+  c.hidden = !!S.api; c.classList.toggle('red', red); c.title = label; c.setAttribute('aria-label', label);
+  c.onclick = red ? saveToDrive : () => toast('Nothing is waiting. Changes from this device are saved.');
+  // The bar stays only where closing the page or losing the phone would lose the most.
+  const show = red && (S.fresh || !S.kept); $('banner').hidden = !show; if (!show) return;
   $('banner').firstElementChild.textContent = S.fresh ? 'This new vault is only on this device until you save it to Drive.' : 'Changes are only on this device until you save them to Drive.';
-  const b = $('banner').lastElementChild; b.textContent = 'Save to Drive'; b.onclick = saveFile;
+  const b = $('banner').lastElementChild; b.textContent = 'Save to Drive'; b.onclick = saveToDrive;
 }
 function renderList(){
   const q = $('search').value.trim().toLowerCase(), all = live(), hits = all.filter(e => !q || [e.title,e.username,e.url,e.notes].some(v => v.toLowerCase().includes(q)));
@@ -535,7 +548,7 @@ function renderDetail(){
     h('p',{className:'soft',style:'margin-bottom:16px;font-size:14px'}, 'Last changed ' + new Date(e.updated).toLocaleDateString([], {dateStyle:'medium'})),
     h('div',{className:'row'}, h('button',{onclick:()=>select(e.id,true)},'Edit'),
       h('button',{className:'danger',onclick:()=>ask(`Delete ${e.title}?`,'It will be removed from all your devices.','Delete',async()=>{
-        try { await change({entries:S.data.entries.map(x => x.id === e.id ? {id:e.id,deleted:true,updated:Math.max(Date.now(), e.updated+1)} : x)}); leave(); toast('Deleted'); } catch (x) { toast(fail(x)); } })},'Delete'))));
+        try { await change({entries:S.data.entries.map(x => x.id === e.id ? {id:e.id,deleted:true,updated:Math.max(Date.now(), e.updated+1)} : x)}); leave(); toast(S.api ? 'Deleted' : 'Deleted on this device. Tap the red cloud to save that to Drive.'); } catch (x) { toast(fail(x)); } })},'Delete'))));
 }
 function renderForm(box){
   const e = live().find(x => x.id === S.sel) || {title:'',username:'',password:'',url:'',notes:''};
@@ -554,7 +567,7 @@ function renderForm(box){
     if (!v.title) { err.textContent = 'Give this login a name.'; f.title.focus(); return; }
     if (/^[a-z][a-z0-9+.-]*:/i.test(v.url) && !/^https?:\/\//i.test(v.url) && !/^[^:/]+:\d/.test(v.url)) { err.textContent = 'The website should start with https://'; f.url.focus(); return; }
     save.disabled = true; const now = Date.now(), id = e.id || b64(rnd(12)), n = {id, ...v, created:e.created || now, updated:Math.max(now, (e.updated||0)+1)};
-    try { await change({entries:[...S.data.entries.filter(x => x.id !== id), n]}); S.edit = false; S.sel = id; render(); toast('Saved'); }
+    try { await change({entries:[...S.data.entries.filter(x => x.id !== id), n]}); S.edit = false; S.sel = id; render(); toast(S.api ? 'Saved' : 'Saved on this device. Tap the red cloud to save it to Drive.'); }
     catch (x) { err.textContent = fail(x); save.disabled = false; }
   };
   [f.title,f.username,f.password,f.url].forEach(i => onEnter(i, () => save.click()));
@@ -579,6 +592,24 @@ async function copy(text, label, secret){
     toast(`Copied ${label}` + (S.api && !S.api.web && secret ? '. It clears in 30 seconds.' : ''));
   } catch (e) { toast(fail(e)); }
 }
+/* Safari cannot open a folder by its name. The name is kept so that every save
+   can say where the file belongs; the person picks the folder on the save screen. */
+function saveToDrive(){ S.place ? saveFile() : askPlace(saveFile, 'Continue'); }
+function askPlace(then, yes){
+  const d = $('dlg'), i = h('input',{type:'text',id:'place',value:S.place,maxLength:80,autocomplete:'off',autocapitalize:'none',spellcheck:false}), err = h('p',{className:'error',role:'alert'});
+  const go = () => {
+    const v = i.value.trim(); if (!v) { err.textContent = 'Type the name of your vault folder.'; i.focus(); return; }
+    S.place = v; if (S.web) try { localStorage.setItem('pwvault-place', v); } catch {}
+    d.close(); then();
+  };
+  onEnter(i, go);
+  d.replaceChildren(h('h2',null,'Which Drive folder holds your vault?'),
+    h('p',{className:'soft'},'Type its name in Google Drive. If you have no vault folder yet, make one in the Google Drive app first.'),
+    h('div',{className:'field'},h('label',{htmlFor:'place'},'Folder name'),i),
+    h('p',{className:'soft'},'This browser cannot save there by itself. You pick the folder when you save, and this name reminds you which one.'), err,
+    h('div',{className:'row'}, h('button',{onclick:()=>d.close()},'Cancel'), h('button',{className:'primary',onclick:go},yes)));
+  if (!d.open) d.showModal(); i.focus();
+}
 async function saveFile(){
   const d = new Date(), p = n => String(n).padStart(2,'0');
   const first = S.fresh, name = first ? 'passwords.vault' : `vault-changes-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.vault.txt`;
@@ -592,9 +623,9 @@ async function saveFile(){
     how = 'downloaded'; const a = h('a',{href:URL.createObjectURL(file),download:name}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
   }
   const dl = $('dlg');
-  dl.replaceChildren(h('h2',null,'Is the file in your Drive vault folder?'),
-    h('p',{className:'soft'}, first ? `Keep ${name} in a Google Drive folder called Password Vault.${how === 'shared' ? '' : ' It is in your downloads now.'} Your other devices open it from there.` : how === 'shared' ? `${name} belongs in the Drive folder that holds passwords.vault.` : `${name} was downloaded. Move it to the Drive folder that holds passwords.vault.`),
-    !first && h('p',{className:'soft'},'They are added the next time the vault is opened on a computer.'),
+  dl.replaceChildren(h('h2',null,`Is the file in \u201c${S.place}\u201d?`),
+    h('p',{className:'soft'}, (how === 'shared' ? `${name} belongs in \u201c${S.place}\u201d in Google Drive.` : `${name} was downloaded. Move it to \u201c${S.place}\u201d in Google Drive.`) + (first ? ' Your other devices open it from there.' : '')),
+    !first && h('p',{className:'soft'},'Your changes are added the next time the vault is opened on a computer.'),
     h('div',{className:'row'}, h('button',{onclick:()=>dl.close()},'Not yet'), h('button',{className:'primary',onclick:()=>{ S.dirty = S.fresh = false; if (S.pending) S.pending = null; else keep(); dl.close(); S.key ? renderBanner() : gateUnlock(); }},'Yes, it is there')));
   dl.showModal();
 }
@@ -614,7 +645,8 @@ function settings(){
     ...(S.api ? [h('label',null,'Vault folder'), h('div',{className:'path'},S.folder), !S.api.web && h('button',{onclick:()=>S.api.show_folder()},'Show folder'),
       h('h2',{style:'margin-top:22px'},'Change master password'), h('p',{className:'soft'},'First save any changes from your other devices to Drive.'),
       h('div',{className:'field'},h('label',{htmlFor:'c0'},'Current password'),cur), h('div',{className:'field'},h('label',{htmlFor:'c1'},'New password'),a), h('div',{className:'field'},h('label',{htmlFor:'c2'},'Type it again'),b), err]
-      : [h('p',{className:'soft'},'To change the master password, use the app on your computer.')]).filter(Boolean),
+      : [h('label',null,'Drive folder'), h('div',{className:'path'},S.place || 'Not set yet'), h('button',{onclick:()=>askPlace(()=>toast('Drive folder saved'),'Save')}, S.place ? 'Change folder' : 'Set folder'),
+        h('h2',{style:'margin-top:22px'},'Master password'), h('p',{className:'soft'},'To change it, use the app on your computer.')]).filter(Boolean),
     ...(S.web ? [h('h2',{style:'margin-top:22px'},'This device'), h('p',{className:'soft'},'Use this on a shared computer, or before giving a device away.'), h('p',null,forgetBtn())] : []),
     h('div',{className:'row'}, h('button',{onclick:()=>{ d.close(); d.replaceChildren(); }},'Close'), ...(S.api ? [btn] : [])));
   d.showModal();
